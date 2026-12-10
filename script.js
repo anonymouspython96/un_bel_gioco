@@ -22,7 +22,8 @@ const TEXT_LIBRARY = {
             "Nel cuore della città vecchia le strade di pietra raccontano storie antiche. Il profumo del caffè appena fatto si mescola alla brezza del mattino mentre i negozi aprono le serrande.",
             "Allenare la mente e le dita richiede costanza e precisione. Non conta soltanto premere i tasti in fretta, ma mantenere una postura rilassata e ridurre al minimo gli errori di battitura.",
             "Le montagne si stagliano nitide contro il cielo azzurro dopo il temporale estivo. Un sentiero silenzioso attraversa il bosco di pini e conduce fino al rifugio affacciato sulla valle.",
-            "La musica ha il potere straordinario di evocare ricordi lontani in un solo istante. Ogni nota costruisce un ponte invisibile tra le emozioni di chi suona e quelle di chi ascolta."
+            "La musica ha il potere straordinario di evocare ricordi lontani in un solo istante. Ogni nota costruisce un ponte invisibile tra le emozioni di chi suona e quelle di chi ascolta.",
+            "La ricetta della nonna (esempio)."
         ],
         hard: [
             "Nel 2026, più del 78% delle comunicazioni digitali avviene in tempo reale: velocità, precisione (almeno il 97%) e chiarezza sono fondamentali! Perché rischiare errori banali?",

@@ -7,6 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet">
+  <!-- PeerJS per fallback multiplayer online P2P automatico -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     /* ==========================================================================
        DESIGN TOKENS — DARK ESPORTS / NEON THEME
@@ -994,6 +996,7 @@
     <div class="brand">
       <div class="brand-icon">⚡</div>
       <span>Type<span class="accent">Clash</span></span>
+      <span id="connStatusBadge" class="badge badge-green" style="font-size: 0.68rem; margin-left: 4px;">● Online · P2P</span>
     </div>
     <div class="header-actions">
       <button id="btnAudioToggle" class="icon-btn" title="Attiva/Disattiva Suoni">🔊</button>
@@ -1349,23 +1352,49 @@
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     /* ========================================================================
-       1. FIREBASE INIT
+       1. FIREBASE INIT & MULTIPLAYER TRANSPORT DETECTION
        ======================================================================== */
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'typeclash-default';
     let firebaseReady = false;
+    let mpMode = 'p2p'; // 'firebase' | 'p2p'
     let auth = null;
     let db = null;
 
+    // Stato motore P2P (PeerJS)
+    let p2pPeer = null;
+    let p2pHostConn = null;        // connessione verso l'host (se client)
+    let p2pClientConns = [];       // connessioni dai client (se host)
+    let p2pIsHost = false;
+
     try {
       if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-        const app = initializeApp(JSON.parse(__firebase_config));
-        auth = getAuth(app);
-        db = getFirestore(app);
-        firebaseReady = true;
+        const cfg = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+        if (cfg && cfg.apiKey) {
+          const app = initializeApp(cfg);
+          auth = getAuth(app);
+          db = getFirestore(app);
+          firebaseReady = true;
+          mpMode = 'firebase';
+        }
       }
     } catch (err) {
-      console.error("Errore init Firebase:", err);
+      console.warn("Firebase non disponibile, attivo modalità Online P2P:", err);
+      firebaseReady = false;
+      mpMode = 'p2p';
     }
+
+    function updateConnectionBadge() {
+      const badge = document.getElementById('connStatusBadge');
+      if (!badge) return;
+      if (mpMode === 'firebase') {
+        badge.className = 'badge badge-cyan';
+        badge.textContent = '● Online · Firebase';
+      } else {
+        badge.className = 'badge badge-green';
+        badge.textContent = '● Online · P2P';
+      }
+    }
+    updateConnectionBadge();
 
     /* ========================================================================
        2. RICH TEXT LIBRARY (ITALIAN & ENGLISH, NORMAL & HARD)
@@ -1779,7 +1808,7 @@
 
     el.btnGoogleLogin.addEventListener('click', async () => {
       if (!firebaseReady || !auth) {
-        showToast('Firebase non configurato. Usa "Gioca come Ospite".', 'warning');
+        await loginAsResilientGuest('Giocatore-' + Math.floor(100 + Math.random() * 900), 'Accesso Google non configurato qui: accesso Ospite attivato!');
         return;
       }
       try {
@@ -1790,9 +1819,49 @@
         showToast(`Benvenuto, ${currentUser.name}!`, 'success');
         await handlePostLogin();
       } catch (err) {
-        console.error(err);
-        showToast('Accesso Google non disponibile qui. Prova "Gioca come Ospite".', 'warning');
+        console.warn("Fallback automatico da Google a Ospite:", err);
+        const suggested = el.guestNicknameInput.value.trim() || ('Player-' + Math.floor(100 + Math.random() * 900));
+        await loginAsResilientGuest(suggested, 'Popup Google bloccato: entrato automaticamente come Ospite!');
       }
+    });
+
+    async function loginAsResilientGuest(nick, toastMsg) {
+      try {
+        if (firebaseReady && auth) {
+          let user = auth.currentUser;
+          if (!user) {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+              user = (await signInWithCustomToken(auth, __initial_auth_token)).user;
+            } else {
+              user = (await signInAnonymously(auth)).user;
+            }
+          }
+          try { await updateProfile(user, { displayName: nick }); } catch (_) {}
+          currentUser = { uid: user.uid, name: nick, avatar: '', isGuest: true };
+          await loadOrCreateProfile(user.uid, nick, '');
+        } else {
+          currentUser = { uid: 'p2p-' + crypto.randomUUID(), name: nick, avatar: '', isGuest: true };
+          userProfile.name = nick;
+        }
+        showToast(toastMsg || `Accesso effettuato come ${nick}`, 'success');
+        await handlePostLogin();
+      } catch (err) {
+        console.warn("Errore auth Firebase, fallback P2P locale:", err);
+        mpMode = 'p2p';
+        firebaseReady = false;
+        updateConnectionBadge();
+        currentUser = { uid: 'p2p-' + crypto.randomUUID(), name: nick, avatar: '', isGuest: true };
+        userProfile.name = nick;
+        showToast(`Connesso in modalità Online P2P come ${nick}`, 'success');
+        await handlePostLogin();
+      }
+    }
+
+    el.guestLoginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nick = el.guestNicknameInput.value.trim();
+      if (!nick) return;
+      await loginAsResilientGuest(nick, `Accesso effettuato come ${nick}`);
     });
 
     el.guestLoginForm.addEventListener('submit', async (e) => {
@@ -1840,11 +1909,14 @@
        8. LOBBY, ROOMS & LEADERBOARD SUBSCRIPTIONS
        ======================================================================== */
     function subscribeLobbyAndLeaderboard() {
-      if (!firebaseReady || !db || !currentUser) return;
+      if (mpMode !== 'firebase' || !firebaseReady || !db || !currentUser) {
+        el.openRoomsList.innerHTML = '<div style="color: var(--text-secondary); font-size: 0.85rem;">Modalità <strong>Online P2P</strong> attiva: crea una stanza e condividi il <strong>Codice</strong> o il <strong>Link di Invito</strong> con i tuoi amici per giocare insieme!</div>';
+        return;
+      }
       if (unsubLobby) unsubLobby();
       if (unsubLeaderboard) unsubLeaderboard();
 
-      const roomsCol = collection(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms');
+      const roomsCol = collection(db, 'artifacts', appId, 'public', 'data', 'rooms');
       unsubLobby = onSnapshot(roomsCol, (snap) => {
         const rooms = [];
         snap.forEach(d => {
@@ -1946,14 +2018,181 @@
     });
 
     /* ========================================================================
-       9. MULTIPLAYER ROOM CREATION, JOINING & WAITING ROOM
+       9. MULTIPLAYER ROOM CREATION, JOINING & WAITING ROOM (FIREBASE + P2P)
        ======================================================================== */
-    el.createRoomForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!firebaseReady || !db || !currentUser) {
-        showToast('Multiplayer online richiede Firebase. Prova "Sfida Bot"!', 'warning');
+    function cleanupP2P() {
+      p2pClientConns.forEach(c => { try { c.close(); } catch (_) {} });
+      p2pClientConns = [];
+      if (p2pHostConn) { try { p2pHostConn.close(); } catch (_) {} p2pHostConn = null; }
+      if (p2pPeer) { try { p2pPeer.destroy(); } catch (_) {} p2pPeer = null; }
+      p2pIsHost = false;
+    }
+
+    function p2pBroadcastState() {
+      if (!p2pIsHost || !currentRoomData) return;
+      p2pClientConns.forEach(conn => {
+        if (conn && conn.open) {
+          try { conn.send({ type: 'state', room: currentRoomData }); } catch (_) {}
+        }
+      });
+      handleRoomStateUpdate(currentRoomData);
+    }
+
+    function p2pSendToHost(payload) {
+      if (p2pIsHost) {
+        processP2PAction(payload);
+      } else if (p2pHostConn && p2pHostConn.open) {
+        p2pHostConn.send(payload);
+      }
+    }
+
+    function processP2PAction(msg) {
+      if (!p2pIsHost || !currentRoomData) return;
+      if (msg.type === 'join') {
+        const exists = currentRoomData.players.some(p => p.uid === msg.player.uid);
+        if (!exists && currentRoomData.players.length < currentRoomData.maxPlayers && currentRoomData.status === 'waiting') {
+          currentRoomData.players.push(msg.player);
+        }
+        p2pBroadcastState();
+      } else if (msg.type === 'ready') {
+        currentRoomData.players = currentRoomData.players.map(p =>
+          p.uid === msg.uid ? { ...p, ready: !p.ready } : p
+        );
+        p2pBroadcastState();
+      } else if (msg.type === 'chat') {
+        currentRoomData.chat = [...(currentRoomData.chat || []).slice(-35), { author: msg.author, text: msg.text }];
+        p2pBroadcastState();
+      } else if (msg.type === 'progress') {
+        currentRoomData.players = currentRoomData.players.map(p =>
+          p.uid === msg.uid ? { ...p, ...msg.stats } : p
+        );
+        if (currentRoomData.players.every(p => p.finished)) {
+          currentRoomData.status = 'finished';
+        }
+        p2pBroadcastState();
+      } else if (msg.type === 'leave') {
+        currentRoomData.players = currentRoomData.players.filter(p => p.uid !== msg.uid);
+        p2pBroadcastState();
+      }
+    }
+
+    function startP2PHostRoom(roomData) {
+      cleanupP2P();
+      isBotMode = false;
+      p2pIsHost = true;
+      currentRoomId = roomData.id;
+      currentRoomData = roomData;
+
+      if (typeof Peer === 'undefined') {
+        showToast('Libreria P2P in caricamento, riprova tra un istante.', 'warning');
         return;
       }
+
+      const peerId = 'typeclash-room-' + roomData.id;
+      p2pPeer = new Peer(peerId);
+
+      p2pPeer.on('open', () => {
+        showToast(`Stanza P2P #${roomData.id} pronta! Condividi il link.`, 'success');
+        handleRoomStateUpdate(currentRoomData);
+      });
+
+      p2pPeer.on('connection', (conn) => {
+        p2pClientConns.push(conn);
+        conn.on('data', (data) => processP2PAction(data));
+        conn.on('close', () => {
+          p2pClientConns = p2pClientConns.filter(c => c !== conn);
+        });
+      });
+
+      p2pPeer.on('error', (err) => {
+        console.warn('Errore PeerJS Host:', err);
+        showToast('Connessione P2P: ' + (err.type || 'riprova'), 'warning');
+      });
+
+      handleRoomStateUpdate(currentRoomData);
+    }
+
+    function joinP2PRoom(roomId) {
+      cleanupP2P();
+      isBotMode = false;
+      p2pIsHost = false;
+      currentRoomId = roomId;
+
+      if (typeof Peer === 'undefined') {
+        showToast('Libreria P2P non disponibile.', 'error');
+        return;
+      }
+
+      showToast(`Connessione alla stanza #${roomId}...`, 'info');
+      p2pPeer = new Peer();
+
+      p2pPeer.on('open', () => {
+        const conn = p2pPeer.connect('typeclash-room-' + roomId, { reliable: true });
+        p2pHostConn = conn;
+
+        conn.on('open', () => {
+          showToast(`Connesso alla stanza #${roomId}!`, 'success');
+          conn.send({
+            type: 'join',
+            player: {
+              uid: currentUser.uid,
+              name: userProfile.name,
+              avatar: userProfile.avatar || '',
+              ready: false,
+              progress: 0,
+              wpm: 0,
+              acc: 100,
+              errors: 0,
+              finished: false,
+              finishTime: 0
+            }
+          });
+        });
+
+        conn.on('data', (data) => {
+          if (data && data.type === 'state' && data.room) {
+            handleRoomStateUpdate(data.room);
+          }
+        });
+
+        conn.on('close', () => {
+          showToast('Connessione con l\'host chiusa.', 'warning');
+          exitToLobby();
+        });
+      });
+
+      p2pPeer.on('error', (err) => {
+        console.warn('Errore PeerJS Client:', err);
+        showToast(`Stanza "${roomId}" non trovata o host offline.`, 'error');
+        exitToLobby();
+      });
+    }
+
+    function handleRoomStateUpdate(nextRoomData) {
+      const prevStatus = currentRoomData ? currentRoomData.status : null;
+      currentRoomData = nextRoomData;
+
+      if (currentRoomData.status === 'waiting') {
+        stopAllTimers();
+        showView('waiting');
+        renderWaitingRoom();
+      } else if (currentRoomData.status === 'countdown' || currentRoomData.status === 'racing') {
+        if (prevStatus !== 'countdown' && prevStatus !== 'racing') {
+          initArenaForRace();
+        }
+        renderRaceTracks();
+        handleMultiplayerCountdown();
+      } else if (currentRoomData.status === 'finished') {
+        if (!raceFinished) finishMyRace(false);
+        stopAllTimers();
+        showView('results');
+        renderResultsView();
+      }
+    }
+
+    el.createRoomForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!currentUser) return;
       const roomId = generateRoomCode();
       const roomData = {
         id: roomId,
@@ -1982,14 +2221,20 @@
         chat: []
       };
 
-      try {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', roomId), roomData);
-        el.roomNameInput.value = '';
-        enterMultiplayerRoom(roomId);
-      } catch (err) {
-        console.error(err);
-        showToast('Errore creazione stanza.', 'error');
+      el.roomNameInput.value = '';
+
+      if (mpMode === 'firebase' && firebaseReady && db) {
+        try {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId), roomData);
+          enterMultiplayerRoom(roomId);
+          return;
+        } catch (err) {
+          console.warn("Errore creazione stanza Firebase, passo a P2P:", err);
+          mpMode = 'p2p';
+          updateConnectionBadge();
+        }
       }
+      startP2PHostRoom(roomData);
     });
 
     el.joinCodeForm.addEventListener('submit', async (e) => {
@@ -2001,44 +2246,47 @@
     });
 
     async function joinRoomByCode(roomId) {
-      if (!firebaseReady || !db || !currentUser) return;
-      try {
-        const ref = doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', roomId);
-        const snap = await getDoc(ref);
-        if (!snap.exists()) {
-          showToast(`Stanza "${roomId}" non trovata.`, 'error');
+      if (!currentUser) return;
+      if (mpMode === 'firebase' && firebaseReady && db) {
+        try {
+          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+          const snap = await getDoc(ref);
+          if (!snap.exists()) {
+            showToast(`Stanza "${roomId}" non trovata.`, 'error');
+            return;
+          }
+          const room = snap.data();
+          const exists = (room.players || []).some(p => p.uid === currentUser.uid);
+          if (!exists) {
+            if (room.status !== 'waiting') {
+              showToast('La gara è già iniziata.', 'warning');
+              return;
+            }
+            if ((room.players || []).length >= room.maxPlayers) {
+              showToast('Stanza piena.', 'warning');
+              return;
+            }
+            const updated = [...room.players, {
+              uid: currentUser.uid,
+              name: userProfile.name,
+              avatar: userProfile.avatar || '',
+              ready: false,
+              progress: 0,
+              wpm: 0,
+              acc: 100,
+              errors: 0,
+              finished: false,
+              finishTime: 0
+            }];
+            await updateDoc(ref, { players: updated });
+          }
+          enterMultiplayerRoom(roomId);
           return;
+        } catch (err) {
+          console.warn("Errore join Firebase, provo P2P:", err);
         }
-        const room = snap.data();
-        const exists = (room.players || []).some(p => p.uid === currentUser.uid);
-        if (!exists) {
-          if (room.status !== 'waiting') {
-            showToast('La gara è già iniziata.', 'warning');
-            return;
-          }
-          if ((room.players || []).length >= room.maxPlayers) {
-            showToast('Stanza piena.', 'warning');
-            return;
-          }
-          const updated = [...room.players, {
-            uid: currentUser.uid,
-            name: userProfile.name,
-            avatar: userProfile.avatar || '',
-            ready: false,
-            progress: 0,
-            wpm: 0,
-            acc: 100,
-            errors: 0,
-            finished: false,
-            finishTime: 0
-          }];
-          await updateDoc(ref, { players: updated });
-        }
-        enterMultiplayerRoom(roomId);
-      } catch (err) {
-        console.error(err);
-        showToast('Impossibile entrare nella stanza.', 'error');
       }
+      joinP2PRoom(roomId);
     }
 
     function enterMultiplayerRoom(roomId) {
@@ -2046,32 +2294,14 @@
       currentRoomId = roomId;
       if (unsubRoom) unsubRoom();
 
-      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', roomId);
+      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
       unsubRoom = onSnapshot(ref, (snap) => {
         if (!snap.exists()) {
           showToast('Stanza chiusa.', 'warning');
           exitToLobby();
           return;
         }
-        const prevStatus = currentRoomData ? currentRoomData.status : null;
-        currentRoomData = snap.data();
-
-        if (currentRoomData.status === 'waiting') {
-          stopAllTimers();
-          showView('waiting');
-          renderWaitingRoom();
-        } else if (currentRoomData.status === 'countdown' || currentRoomData.status === 'racing') {
-          if (prevStatus !== 'countdown' && prevStatus !== 'racing') {
-            initArenaForRace();
-          }
-          renderRaceTracks();
-          handleMultiplayerCountdown();
-        } else if (currentRoomData.status === 'finished') {
-          if (!raceFinished) finishMyRace(false);
-          stopAllTimers();
-          showView('results');
-          renderResultsView();
-        }
+        handleRoomStateUpdate(snap.data());
       }, err => console.error("Errore sync stanza:", err));
     }
 
@@ -2125,44 +2355,63 @@
     });
 
     el.btnToggleReady.addEventListener('click', async () => {
-      if (!currentRoomData || !db) return;
-      const players = currentRoomData.players.map(p => p.uid === currentUser.uid ? { ...p, ready: !p.ready } : p);
-      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', currentRoomId), { players });
+      if (!currentRoomData) return;
+      if (mpMode === 'firebase' && db) {
+        const players = currentRoomData.players.map(p => p.uid === currentUser.uid ? { ...p, ready: !p.ready } : p);
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), { players });
+      } else {
+        p2pSendToHost({ type: 'ready', uid: currentUser.uid });
+      }
     });
 
     el.btnStartRace.addEventListener('click', async () => {
-      if (!currentRoomData || !db) return;
+      if (!currentRoomData) return;
       const text = pickRaceText(currentRoomData.lang, currentRoomData.difficulty, currentRoomData.mode);
       const players = currentRoomData.players.map(p => ({
         ...p, progress: 0, wpm: 0, acc: 100, errors: 0, finished: false, finishTime: 0
       }));
-      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', currentRoomId), {
-        status: 'countdown',
-        text,
-        players,
-        startAt: Date.now() + 3400
-      });
+      const startAt = Date.now() + 3400;
+
+      if (mpMode === 'firebase' && db) {
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), {
+          status: 'countdown',
+          text,
+          players,
+          startAt
+        });
+      } else if (p2pIsHost) {
+        currentRoomData = { ...currentRoomData, status: 'countdown', text, players, startAt };
+        p2pBroadcastState();
+      }
     });
 
     el.waitingChatForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!db || !currentRoomData) return;
+      if (!currentRoomData) return;
       const text = el.waitingChatInput.value.trim();
       if (!text) return;
       el.waitingChatInput.value = '';
-      const chat = [...(currentRoomData.chat || []).slice(-35), { author: userProfile.name, text }];
-      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', currentRoomId), { chat });
+      if (mpMode === 'firebase' && db) {
+        const chat = [...(currentRoomData.chat || []).slice(-35), { author: userProfile.name, text }];
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), { chat });
+      } else {
+        p2pSendToHost({ type: 'chat', author: userProfile.name, text });
+      }
     });
 
     el.btnLeaveWaiting.addEventListener('click', async () => {
-      if (db && currentRoomData && currentRoomData.status === 'waiting') {
-        const rem = currentRoomData.players.filter(p => p.uid !== currentUser.uid);
-        try {
-          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', currentRoomId), {
-            players: rem,
-            hostUid: rem[0] ? rem[0].uid : currentRoomData.hostUid
-          });
-        } catch (_) {}
+      if (currentRoomData && currentRoomData.status === 'waiting') {
+        if (mpMode === 'firebase' && db) {
+          const rem = currentRoomData.players.filter(p => p.uid !== currentUser.uid);
+          try {
+            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), {
+              players: rem,
+              hostUid: rem[0] ? rem[0].uid : currentRoomData.hostUid
+            });
+          } catch (_) {}
+        } else {
+          p2pSendToHost({ type: 'leave', uid: currentUser.uid });
+        }
       }
       exitToLobby();
     });
@@ -2457,33 +2706,33 @@
 
       // Update local player object immediately
       const me = currentRoomData.players.find(p => p.uid === currentUser.uid);
-      if (me) {
-        me.progress = progress;
-        me.wpm = wpm;
-        me.acc = acc;
-        me.errors = totalErrors;
-      }
-      renderRaceTracks();
-
-      // Throttle Firestore sync (~380ms)
-      if (!isBotMode && db && Date.now() - lastSyncTime > 380) {
+      // Throttle sync (~350ms) per Firebase o P2P
+      if (!isBotMode && Date.now() - lastSyncTime > 350) {
         lastSyncTime = Date.now();
-        syncPlayerProgressToFirestore(progress, wpm, acc, totalErrors, false, 0);
+        syncPlayerProgress(progress, wpm, acc, totalErrors, false, 0);
       }
     }
 
-    async function syncPlayerProgressToFirestore(progress, wpm, acc, errors, finished, finishTime) {
-      if (!db || !currentRoomId || !currentRoomData) return;
-      try {
-        const ref = doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', currentRoomId);
-        const players = currentRoomData.players.map(p =>
-          p.uid === currentUser.uid ? { ...p, progress, wpm, acc, errors, finished, finishTime } : p
-        );
-        const allFinished = players.every(p => p.finished);
-        const payload = { players };
-        if (allFinished) payload.status = 'finished';
-        await updateDoc(ref, payload);
-      } catch (_) {}
+    async function syncPlayerProgress(progress, wpm, acc, errors, finished, finishTime) {
+      if (!currentRoomId || !currentRoomData) return;
+      if (mpMode === 'firebase' && db) {
+        try {
+          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId);
+          const players = currentRoomData.players.map(p =>
+            p.uid === currentUser.uid ? { ...p, progress, wpm, acc, errors, finished, finishTime } : p
+          );
+          const allFinished = players.every(p => p.finished);
+          const payload = { players };
+          if (allFinished) payload.status = 'finished';
+          await updateDoc(ref, payload);
+        } catch (_) {}
+      } else {
+        p2pSendToHost({
+          type: 'progress',
+          uid: currentUser.uid,
+          stats: { progress, wpm, acc, errors, finished, finishTime }
+        });
+      }
     }
 
     async function finishMyRace(triggeredByMe) {
@@ -2518,7 +2767,7 @@
         showView('results');
         renderResultsView();
       } else if (triggeredByMe) {
-        await syncPlayerProgressToFirestore(progress, wpm, acc, totalErrors, true, elapsed);
+        await syncPlayerProgress(progress, wpm, acc, totalErrors, true, elapsed);
         const sorted = sortPlayersForResults(currentRoomData.players);
         const iWon = sorted[0] && sorted[0].uid === currentUser.uid;
         await saveMatchToProfile(wpm, acc, iWon, currentRoomData.lang);
@@ -2717,14 +2966,21 @@
           difficulty: currentRoomData.difficulty,
           botCount: currentRoomData.botCount || 2
         });
-      } else if (db && currentRoomId) {
+      } else if (currentRoomId && currentRoomData) {
         const players = currentRoomData.players.map(p => ({
           ...p, progress: 0, wpm: 0, acc: 100, errors: 0, finished: false, finishTime: 0, ready: p.uid === currentRoomData.hostUid
         }));
-        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'typeclash_rooms', currentRoomId), {
-          status: 'waiting',
-          players
-        });
+        if (mpMode === 'firebase' && db) {
+          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), {
+            status: 'waiting',
+            players
+          });
+        } else if (p2pIsHost) {
+          currentRoomData = { ...currentRoomData, status: 'waiting', players };
+          p2pBroadcastState();
+        } else {
+          showToast('Attendi che l\'host avvii la rivincita.', 'info');
+        }
       }
     });
 
@@ -2737,6 +2993,7 @@
     function exitToLobby() {
       stopAllTimers();
       if (unsubRoom) { unsubRoom(); unsubRoom = null; }
+      cleanupP2P();
       isBotMode = false;
       currentRoomId = null;
       currentRoomData = null;

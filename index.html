@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>TypeClash — Sfida di Typing Multiplayer IT / EN</title>
+  <title>TypeClash — Sfida di Typing Multiplayer (Only Guests)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet">
-  <!-- PeerJS per fallback multiplayer online P2P automatico -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- MQTT.js over WebSockets (WSS) per multiplayer affidabile cross-PC su Netlify -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     /* ==========================================================================
        DESIGN TOKENS — DARK ESPORTS / NEON THEME
@@ -48,8 +48,8 @@
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       background-color: var(--bg-main);
       background-image:
-        radial-gradient(circle at 15% 10%, rgba(0, 229, 255, 0.07) 0%, transparent 40%),
-        radial-gradient(circle at 85% 90%, rgba(168, 85, 247, 0.08) 0%, transparent 45%);
+        radial-gradient(circle at 15% 10%, rgba(0, 229, 255, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 85% 90%, rgba(168, 85, 247, 0.09) 0%, transparent 45%);
       color: var(--text-primary);
       min-height: 100vh;
       display: flex;
@@ -66,14 +66,8 @@
       transition: transform 0.12s ease, background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
     }
 
-    button:active:not(:disabled) {
-      transform: scale(0.97);
-    }
-
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
 
     input, select {
       font-family: inherit;
@@ -92,15 +86,13 @@
       box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.18);
     }
 
-    .hidden {
-      display: none !important;
-    }
+    .hidden { display: none !important; }
 
     /* ==========================================================================
        HEADER
        ========================================================================== */
     .app-header {
-      background: rgba(17, 22, 37, 0.88);
+      background: rgba(17, 22, 37, 0.9);
       backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border-subtle);
       padding: 12px 22px;
@@ -111,6 +103,7 @@
       top: 0;
       z-index: 50;
       gap: 12px;
+      flex-wrap: wrap;
     }
 
     .brand {
@@ -147,7 +140,24 @@
       display: flex;
       align-items: center;
       gap: 10px;
+      flex-wrap: wrap;
     }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+    }
+
+    .conn-pill.online { border-color: rgba(16, 185, 129, 0.45); color: #34d399; background: rgba(16, 185, 129, 0.12); }
+    .conn-pill.reconnecting { border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; background: rgba(245, 158, 11, 0.12); }
+    .conn-pill.offline { border-color: rgba(244, 63, 94, 0.45); color: #fda4af; background: rgba(244, 63, 94, 0.12); }
 
     .icon-btn {
       width: 38px;
@@ -162,41 +172,20 @@
       font-size: 1.05rem;
     }
 
-    .icon-btn:hover {
-      border-color: var(--neon-cyan);
-    }
-
-    .user-pill {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-subtle);
-      padding: 4px 12px 4px 4px;
-      border-radius: 999px;
-      font-size: 0.86rem;
-      font-weight: 600;
-    }
+    .icon-btn:hover { border-color: var(--neon-cyan); }
 
     .avatar {
-      width: 28px;
-      height: 28px;
+      width: 34px;
+      height: 34px;
       border-radius: 50%;
-      background: linear-gradient(135deg, var(--neon-purple), var(--neon-cyan));
       color: #090c14;
       font-weight: 800;
-      font-size: 0.8rem;
+      font-size: 1.05rem;
       display: flex;
       align-items: center;
       justify-content: center;
-      overflow: hidden;
       flex-shrink: 0;
-    }
-
-    .avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
+      user-select: none;
     }
 
     /* ==========================================================================
@@ -218,21 +207,14 @@
       color: #060911;
       box-shadow: 0 4px 16px rgba(0, 229, 255, 0.3);
     }
-
-    .btn-primary:hover:not(:disabled) {
-      box-shadow: 0 6px 22px rgba(0, 229, 255, 0.45);
-      filter: brightness(1.06);
-    }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 6px 22px rgba(0, 229, 255, 0.45); }
 
     .btn-purple {
       background: linear-gradient(135deg, #a855f7 0%, #6366f1 100%);
       color: #ffffff;
       box-shadow: 0 4px 16px rgba(168, 85, 247, 0.35);
     }
-
-    .btn-purple:hover:not(:disabled) {
-      filter: brightness(1.08);
-    }
+    .btn-purple:hover:not(:disabled) { filter: brightness(1.08); }
 
     .btn-success {
       background: linear-gradient(135deg, #10b981 0%, #059669 100%);
@@ -245,37 +227,16 @@
       color: var(--text-primary);
       border: 1px solid var(--border-subtle);
     }
-
-    .btn-secondary:hover:not(:disabled) {
-      border-color: var(--neon-cyan);
-    }
+    .btn-secondary:hover:not(:disabled) { border-color: var(--neon-cyan); }
 
     .btn-danger {
       background: rgba(244, 63, 94, 0.14);
       color: #fda4af;
       border: 1px solid rgba(244, 63, 94, 0.35);
     }
+    .btn-danger:hover:not(:disabled) { background: rgba(244, 63, 94, 0.25); }
 
-    .btn-danger:hover:not(:disabled) {
-      background: rgba(244, 63, 94, 0.25);
-    }
-
-    .btn-google {
-      background: #ffffff;
-      color: #111827;
-      width: 100%;
-      padding: 12px 16px;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
-    }
-
-    .btn-google:hover:not(:disabled) {
-      background: #f1f5f9;
-    }
-
-    .btn-sm {
-      padding: 6px 12px;
-      font-size: 0.82rem;
-    }
+    .btn-sm { padding: 6px 12px; font-size: 0.82rem; }
 
     .badge {
       display: inline-flex;
@@ -299,7 +260,7 @@
     .main-container {
       flex: 1;
       width: 100%;
-      max-width: 1280px;
+      max-width: 1220px;
       margin: 0 auto;
       padding: 20px 16px;
       display: flex;
@@ -326,73 +287,58 @@
       gap: 10px;
     }
 
-    .divider {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      color: var(--text-muted);
-      font-size: 0.78rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      margin: 18px 0;
-    }
-
-    .divider::before, .divider::after {
-      content: "";
-      flex: 1;
-      height: 1px;
-      background: var(--border-subtle);
-    }
-
     /* ==========================================================================
-       VIEW 1: AUTH
+       HOME / LOBBY (ONLY GUESTS)
        ========================================================================== */
-    .auth-wrapper {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px 0;
-    }
-
-    .auth-card {
-      width: 100%;
-      max-width: 440px;
-      text-align: center;
-      border-color: var(--border-glow);
-    }
-
-    .auth-badge-row {
-      display: flex;
-      justify-content: center;
-      gap: 8px;
-      margin-bottom: 16px;
-    }
-
-    .auth-form {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    /* ==========================================================================
-       VIEW 2: LOBBY
-       ========================================================================== */
-    .lobby-grid {
+    .home-grid {
       display: grid;
       grid-template-columns: 1.15fr 1fr;
       gap: 18px;
     }
 
-    .profile-banner {
+    .profile-card {
       grid-column: 1 / -1;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      background: linear-gradient(135deg, rgba(0, 229, 255, 0.09) 0%, rgba(168, 85, 247, 0.12) 100%);
+      gap: 18px;
+      background: linear-gradient(135deg, rgba(0, 229, 255, 0.08) 0%, rgba(168, 85, 247, 0.11) 100%);
       border-color: rgba(0, 229, 255, 0.3);
+    }
+
+    .guest-setup {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      flex: 1;
+      min-width: 260px;
+    }
+
+    .avatar-picker {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .avatar-opt {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      border: 2px solid transparent;
+      background: var(--bg-elevated);
+      cursor: pointer;
+    }
+
+    .avatar-opt.selected {
+      border-color: var(--neon-cyan);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.45);
+      transform: scale(1.08);
     }
 
     .stats-row {
@@ -407,18 +353,18 @@
       border-radius: var(--radius-md);
       padding: 8px 14px;
       text-align: center;
-      min-width: 88px;
+      min-width: 84px;
     }
 
     .stat-pill .val {
       font-family: 'Outfit', sans-serif;
-      font-size: 1.25rem;
+      font-size: 1.2rem;
       font-weight: 800;
       color: var(--neon-cyan);
     }
 
     .stat-pill .lbl {
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       color: var(--text-secondary);
       text-transform: uppercase;
     }
@@ -452,54 +398,12 @@
       text-transform: uppercase;
       font-family: 'JetBrains Mono', monospace;
       font-weight: 700;
-      letter-spacing: 0.14em;
-    }
-
-    .tab-bar {
-      display: flex;
-      gap: 6px;
-      margin-bottom: 12px;
-    }
-
-    .tab-btn {
-      flex: 1;
-      padding: 8px 10px;
-      border-radius: var(--radius-sm);
-      background: var(--bg-elevated);
-      color: var(--text-secondary);
-      font-weight: 700;
-      font-size: 0.82rem;
-      border: 1px solid var(--border-subtle);
-    }
-
-    .tab-btn.active {
-      background: rgba(0, 229, 255, 0.15);
-      color: var(--neon-cyan);
-      border-color: var(--neon-cyan);
-    }
-
-    .list-box {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 290px;
-      overflow-y: auto;
-      padding-right: 4px;
-    }
-
-    .list-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 10px 12px;
+      letter-spacing: 0.16em;
+      font-size: 1.05rem;
     }
 
     /* ==========================================================================
-       VIEW 3: WAITING ROOM
+       WAITING ROOM
        ========================================================================== */
     .waiting-grid {
       display: grid;
@@ -522,7 +426,7 @@
 
     .code-big {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 1.8rem;
+      font-size: 2rem;
       font-weight: 800;
       letter-spacing: 0.18em;
       color: var(--neon-cyan);
@@ -530,7 +434,7 @@
 
     .players-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
       gap: 10px;
       margin-bottom: 18px;
     }
@@ -568,13 +472,10 @@
       word-break: break-word;
     }
 
-    .chat-msg strong {
-      color: var(--neon-cyan);
-      margin-right: 5px;
-    }
+    .chat-msg strong { color: var(--neon-cyan); margin-right: 5px; }
 
     /* ==========================================================================
-       VIEW 4: RACE / TYPING ARENA
+       RACE & TYPING ARENA
        ========================================================================== */
     .arena-wrapper {
       display: flex;
@@ -585,7 +486,6 @@
       margin: 0 auto;
     }
 
-    /* Race Track */
     .race-tracks {
       display: flex;
       flex-direction: column;
@@ -594,7 +494,7 @@
 
     .racer-row {
       display: grid;
-      grid-template-columns: 160px 1fr 90px;
+      grid-template-columns: 180px 1fr 92px;
       align-items: center;
       gap: 12px;
       background: var(--bg-elevated);
@@ -637,7 +537,7 @@
       border-radius: 999px;
       background: linear-gradient(90deg, var(--neon-purple), var(--neon-cyan));
       width: 0%;
-      transition: width 0.25s ease-out;
+      transition: width 0.2s ease-out;
     }
 
     .racer-row.is-me .track-fill {
@@ -650,7 +550,7 @@
       left: 0%;
       transform: translate(-50%, -50%);
       font-size: 1.2rem;
-      transition: left 0.25s ease-out;
+      transition: left 0.2s ease-out;
       filter: drop-shadow(0 0 6px rgba(0, 229, 255, 0.6));
       pointer-events: none;
     }
@@ -663,7 +563,6 @@
       color: var(--neon-cyan);
     }
 
-    /* Live Metrics Bar */
     .metrics-bar {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
@@ -697,7 +596,6 @@
       letter-spacing: 0.05em;
     }
 
-    /* Typing Box */
     .typing-card {
       position: relative;
       cursor: text;
@@ -737,7 +635,7 @@
 
     .typing-text-inner {
       position: relative;
-      transition: transform 0.18s ease-out;
+      transition: transform 0.16s ease-out;
       word-wrap: break-word;
     }
 
@@ -747,18 +645,11 @@
       position: relative;
     }
 
-    .char.correct {
-      color: #34d399;
-    }
-
-    .char.incorrect {
-      color: #ffffff;
-      background: rgba(244, 63, 94, 0.72);
-    }
-
+    .char.correct { color: #34d399; }
+    .char.incorrect { color: #ffffff; background: rgba(244, 63, 94, 0.75); }
     .char.current {
       color: var(--text-primary);
-      background: rgba(0, 229, 255, 0.2);
+      background: rgba(0, 229, 255, 0.22);
       border-bottom: 3px solid var(--neon-cyan);
       animation: caretPulse 1s infinite;
     }
@@ -768,10 +659,7 @@
       50% { border-bottom-color: transparent; }
     }
 
-    .typing-card.shake {
-      animation: errorShake 0.2s ease;
-    }
-
+    .typing-card.shake { animation: errorShake 0.2s ease; }
     @keyframes errorShake {
       0%, 100% { transform: translateX(0); }
       25% { transform: translateX(-4px); }
@@ -789,7 +677,7 @@
     .focus-overlay {
       position: absolute;
       inset: 0;
-      background: rgba(9, 12, 20, 0.76);
+      background: rgba(9, 12, 20, 0.78);
       backdrop-filter: blur(3px);
       border-radius: var(--radius-lg);
       display: flex;
@@ -806,7 +694,7 @@
     .countdown-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(9, 12, 20, 0.82);
+      background: rgba(9, 12, 20, 0.84);
       backdrop-filter: blur(6px);
       display: flex;
       flex-direction: column;
@@ -832,7 +720,7 @@
     }
 
     /* ==========================================================================
-       VIEW 5: RESULTS & PODIUM
+       RESULTS & PODIUM
        ========================================================================== */
     .results-card {
       max-width: 920px;
@@ -850,7 +738,7 @@
 
     .podium-slot {
       flex: 1;
-      max-width: 210px;
+      max-width: 215px;
       background: var(--bg-elevated);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
@@ -896,7 +784,6 @@
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
       padding: 14px;
-      margin-bottom: 20px;
     }
 
     #wpmChartCanvas {
@@ -906,7 +793,7 @@
     }
 
     /* ==========================================================================
-       MODALS & TOASTS
+       TOASTS & JOINING MODAL
        ========================================================================== */
     .modal-backdrop {
       position: fixed;
@@ -924,9 +811,10 @@
       background: var(--bg-card);
       border: 1px solid var(--border-glow);
       border-radius: var(--radius-lg);
-      padding: 22px;
+      padding: 24px;
       width: 100%;
-      max-width: 460px;
+      max-width: 440px;
+      text-align: center;
       box-shadow: var(--shadow-card);
     }
 
@@ -938,7 +826,7 @@
       flex-direction: column;
       gap: 8px;
       z-index: 200;
-      max-width: 340px;
+      max-width: 350px;
     }
 
     .toast {
@@ -963,21 +851,10 @@
       to { opacity: 1; transform: translateY(0); }
     }
 
-    /* ==========================================================================
-       RESPONSIVE
-       ========================================================================== */
     @media (max-width: 860px) {
-      .lobby-grid, .waiting-grid {
-        grid-template-columns: 1fr;
-      }
-      .metrics-bar {
-        grid-template-columns: repeat(3, 1fr);
-      }
-      .racer-row {
-        grid-template-columns: 115px 1fr 70px;
-        gap: 8px;
-        padding: 8px 10px;
-      }
+      .home-grid, .waiting-grid { grid-template-columns: 1fr; }
+      .metrics-bar { grid-template-columns: repeat(3, 1fr); }
+      .racer-row { grid-template-columns: 120px 1fr 72px; gap: 8px; padding: 8px 10px; }
     }
 
     @media (max-width: 540px) {
@@ -991,101 +868,75 @@
 </head>
 <body>
 
-  <!-- HEADER -->
+  <!-- ========================================================================
+       HEADER CON BADGE DI STATO MQTT WSS + AUDIO
+       ======================================================================== -->
   <header class="app-header">
     <div class="brand">
       <div class="brand-icon">⚡</div>
       <span>Type<span class="accent">Clash</span></span>
-      <span id="connStatusBadge" class="badge badge-green" style="font-size: 0.68rem; margin-left: 4px;">● Online · P2P</span>
+      <span class="badge badge-purple" style="font-size: 0.66rem;">Only Guests</span>
     </div>
+
     <div class="header-actions">
-      <button id="btnAudioToggle" class="icon-btn" title="Attiva/Disattiva Suoni">🔊</button>
-      <div id="headerUserPill" class="user-pill hidden">
-        <div id="headerAvatar" class="avatar">U</div>
-        <span id="headerUserName">Giocatore</span>
+      <div id="connPill" class="conn-pill reconnecting">
+        <span id="connStatusText">● Connessione...</span>
+        <button id="btnRetryConn" class="btn btn-secondary btn-sm hidden" style="padding: 2px 8px; font-size: 0.72rem;">Riprova</button>
       </div>
-      <button id="btnLogout" class="btn btn-secondary btn-sm hidden">Esci</button>
+      <button id="btnAudioToggle" class="icon-btn" title="Attiva/Disattiva Suoni">🔊</button>
     </div>
   </header>
 
   <main class="main-container">
 
     <!-- ======================================================================
-         VIEW 1: AUTHENTICATION
+         VIEW 1: HOME / LOBBY (NICKNAME, CREA STANZA, ENTRA CON CODICE, BOT)
          ====================================================================== -->
-    <section id="viewAuth" class="auth-wrapper">
-      <div class="card auth-card">
-        <div class="auth-badge-row">
-          <span class="badge badge-cyan">🇮🇹 Italiano</span>
-          <span class="badge badge-purple">🇬🇧 English</span>
-          <span class="badge badge-green">Multiplayer 2–8</span>
-        </div>
-        <h1 style="font-family: 'Outfit', sans-serif; font-size: 1.9rem; margin-bottom: 8px;">Sfida la Tastiera</h1>
-        <p style="color: var(--text-secondary); font-size: 0.92rem; margin-bottom: 22px;">
-          Gareggia in tempo reale con i tuoi amici o sfida i Bot IA per scalare la classifica globale WPM.
-        </p>
+    <section id="viewHome" class="home-grid">
 
-        <button id="btnGoogleLogin" class="btn btn-google">
-          <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-          Accedi con Google
-        </button>
-
-        <div class="divider">oppure entra subito</div>
-
-        <form id="guestLoginForm" class="auth-form">
-          <input type="text" id="guestNicknameInput" placeholder="Scegli il tuo nickname..." maxlength="18" required />
-          <button type="submit" class="btn btn-primary">Gioca come Ospite</button>
-        </form>
-      </div>
-    </section>
-
-    <!-- ======================================================================
-         VIEW 2: LOBBY & LEADERBOARD
-         ====================================================================== -->
-    <section id="viewLobby" class="lobby-grid hidden">
-      <!-- Profile Banner -->
-      <div class="card profile-banner">
-        <div style="display: flex; align-items: center; gap: 14px;">
-          <div id="lobbyAvatar" class="avatar" style="width: 50px; height: 50px; font-size: 1.25rem;">U</div>
+      <!-- 1. Profilo Ospite & Statistiche Locali -->
+      <div class="card profile-card">
+        <div class="guest-setup">
+          <div id="myAvatarPreview" class="avatar" style="width: 52px; height: 52px; font-size: 1.5rem; background: #00e5ff;">🦊</div>
+          <div style="flex: 1; min-width: 210px;">
+            <label for="nicknameInput" style="font-size: 0.76rem; color: var(--text-secondary); font-weight: 700; text-transform: uppercase; display: block; margin-bottom: 4px;">
+              1. Il tuo Nickname Ospite
+            </label>
+            <input type="text" id="nicknameInput" placeholder="Inserisci nickname..." maxlength="18" style="width: 100%; max-width: 260px; font-weight: 700;" />
+          </div>
           <div>
-            <div style="font-family: 'Outfit', sans-serif; font-size: 1.3rem; font-weight: 800;" id="lobbyUserName">Giocatore</div>
-            <div style="font-size: 0.82rem; color: var(--text-secondary);" id="lobbyUserSub">Pronto alla sfida</div>
+            <div style="font-size: 0.72rem; color: var(--text-secondary); font-weight: 600; margin-bottom: 5px;">Scegli Avatar</div>
+            <div id="avatarPicker" class="avatar-picker"></div>
           </div>
         </div>
 
         <div class="stats-row">
           <div class="stat-pill"><div class="val" id="statBestWpm">0</div><div class="lbl">Miglior WPM</div></div>
-          <div class="stat-pill"><div class="val" id="statAvgWpm">0</div><div class="lbl">WPM Medio</div></div>
+          <div class="stat-pill"><div class="val" id="statAvgWpm">0</div><div class="lbl">Media WPM</div></div>
           <div class="stat-pill"><div class="val" id="statAvgAcc">0%</div><div class="lbl">Precisione</div></div>
-          <div class="stat-pill"><div class="val" id="statWins">0</div><div class="lbl">Vittorie</div></div>
+          <div class="stat-pill"><div class="val" id="statWins">0</div><div class="lbl">Gare Vinte</div></div>
         </div>
-
-        <button id="btnOpenBotModal" class="btn btn-purple">🤖 Sfida Bot / Allenamento</button>
       </div>
 
-      <!-- Left: Create & Join Room -->
+      <!-- 2. Crea Stanza Multiplayer -->
       <div class="card">
-        <div class="card-title">🚀 Crea Stanza Multiplayer (2–8)</div>
+        <div class="card-title">🚀 2. Crea Stanza (2–8 PC)</div>
         <form id="createRoomForm">
-          <div class="form-group">
-            <label for="roomNameInput">Nome della Stanza</label>
-            <input type="text" id="roomNameInput" placeholder="Es. Arena Velocità" maxlength="26" required />
-          </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="roomLangSelect">Lingua della Sfida</label>
+              <label for="roomLangSelect">Lingua del Testo</label>
               <select id="roomLangSelect">
                 <option value="it">🇮🇹 Italiano</option>
                 <option value="en">🇬🇧 English</option>
-                <option value="mixed">🌍 Misto (IT / EN)</option>
+                <option value="mixed">🌍 Misto (IT + EN)</option>
               </select>
             </div>
             <div class="form-group">
-              <label for="roomModeSelect">Modalità</label>
+              <label for="roomModeSelect">Modalità di Gara</label>
               <select id="roomModeSelect">
                 <option value="race">🏁 Gara di Testo</option>
-                <option value="time30">⏱️ Sfida a Tempo (30s)</option>
-                <option value="time60">⏱️ Sfida a Tempo (60s)</option>
+                <option value="time30">⏱️ Sprint 30s</option>
+                <option value="time60">⏱️ Sprint 60s</option>
               </select>
             </div>
           </div>
@@ -1094,7 +945,7 @@
               <label for="roomDiffSelect">Difficoltà</label>
               <select id="roomDiffSelect">
                 <option value="normal">Normale (Scorrevole)</option>
-                <option value="hard">Difficile (Simboli, Numeri, Accenti)</option>
+                <option value="hard">Difficile (Simboli & Numeri)</option>
               </select>
             </div>
             <div class="form-group">
@@ -1107,50 +958,77 @@
               </select>
             </div>
           </div>
-          <button type="submit" class="btn btn-primary" style="width: 100%;">Crea Stanza & Invita Amici</button>
-        </form>
-
-        <div class="divider">oppure entra con codice</div>
-
-        <form id="joinCodeForm" class="join-row">
-          <input type="text" id="joinCodeInput" placeholder="CODICE (es. K9P4X2)" maxlength="6" required />
-          <button type="submit" class="btn btn-secondary">Entra</button>
+          <button type="submit" id="btnCreateRoom" class="btn btn-primary" style="width: 100%; margin-top: 4px;">
+            Crea Stanza & Genera Codice
+          </button>
         </form>
       </div>
 
-      <!-- Right: Open Rooms & Global Leaderboard -->
-      <div class="card">
-        <div class="tab-bar">
-          <button id="tabBtnRooms" class="tab-btn active">🌐 Stanze Aperte</button>
-          <button id="tabBtnLeaderboard" class="tab-btn">🏆 Classifica Globale</button>
+      <!-- 3. Entra con Codice & 4. Sfida Bot -->
+      <div style="display: flex; flex-direction: column; gap: 18px;">
+        <div class="card">
+          <div class="card-title">🔑 3. Entra con Codice Stanza</div>
+          <p style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 12px;">
+            Inserisci il codice a 6 caratteri condiviso dall'Host su un altro PC.
+          </p>
+          <form id="joinCodeForm" class="join-row">
+            <input type="text" id="joinCodeInput" placeholder="ES. K7M4P9" maxlength="6" required />
+            <button type="submit" id="btnJoinRoom" class="btn btn-success">Entra</button>
+          </form>
         </div>
 
-        <div id="panelOpenRooms">
-          <div id="openRoomsList" class="list-box">
-            <div style="color: var(--text-muted); font-size: 0.85rem;">Nessuna stanza aperta al momento. Creane una tu!</div>
-          </div>
-        </div>
-
-        <div id="panelLeaderboard" class="hidden">
-          <div style="display: flex; gap: 6px; margin-bottom: 10px;">
-            <button id="lbFilterIt" class="btn btn-secondary btn-sm" style="flex: 1; border-color: var(--neon-cyan);">🇮🇹 Italiano</button>
-            <button id="lbFilterEn" class="btn btn-secondary btn-sm" style="flex: 1;">🇬🇧 English</button>
-          </div>
-          <div id="leaderboardList" class="list-box">
-            <div style="color: var(--text-muted); font-size: 0.85rem;">Nessun punteggio registrato ancora.</div>
-          </div>
+        <div class="card">
+          <div class="card-title">🤖 4. Gioca contro Bot (Pratica)</div>
+          <form id="botSetupForm">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="botLangSelect">Lingua</label>
+                <select id="botLangSelect">
+                  <option value="it">🇮🇹 Italiano</option>
+                  <option value="en">🇬🇧 English</option>
+                  <option value="mixed">🌍 Misto</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="botModeSelect">Modalità</label>
+                <select id="botModeSelect">
+                  <option value="race">🏁 Gara di Testo</option>
+                  <option value="time30">⏱️ Sprint 30s</option>
+                  <option value="time60">⏱️ Sprint 60s</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="botDiffSelect">Difficoltà</label>
+                <select id="botDiffSelect">
+                  <option value="normal">Normale</option>
+                  <option value="hard">Difficile</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="botCountSelect">Avversari Bot</label>
+                <select id="botCountSelect">
+                  <option value="1">1 Bot (35 WPM)</option>
+                  <option value="2" selected>2 Bot (35 / 65 WPM)</option>
+                  <option value="3">3 Bot (35 / 65 / 95 WPM)</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-purple" style="width: 100%;">Avvia Sfida Bot</button>
+          </form>
         </div>
       </div>
     </section>
 
     <!-- ======================================================================
-         VIEW 3: WAITING ROOM
+         VIEW 2: SALA D'ATTESA STANZA MULTIPLAYER
          ====================================================================== -->
     <section id="viewWaiting" class="waiting-grid hidden">
       <div class="card">
         <div class="card-title">
-          <span id="waitingRoomTitle">Sala d'Attesa</span>
-          <button id="btnLeaveWaiting" class="btn btn-danger btn-sm">Esci</button>
+          <span>🏟️ Sala d'Attesa</span>
+          <button id="btnLeaveWaiting" class="btn btn-danger btn-sm">Esci dalla Stanza</button>
         </div>
 
         <div class="room-code-banner">
@@ -1158,7 +1036,10 @@
             <div style="font-size: 0.72rem; color: var(--text-secondary); text-transform: uppercase;">Codice Stanza</div>
             <div id="waitingRoomCode" class="code-big">------</div>
           </div>
-          <button id="btnCopyInvite" class="btn btn-primary">🔗 Copia Link di Invito</button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button id="btnCopyCode" class="btn btn-secondary btn-sm">📋 Copia Codice</button>
+            <button id="btnCopyInvite" class="btn btn-primary btn-sm">🔗 Copia Link Invito</button>
+          </div>
         </div>
 
         <div id="waitingRoomMeta" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;"></div>
@@ -1167,12 +1048,12 @@
 
         <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
           <button id="btnToggleReady" class="btn btn-secondary">✋ Segna come Pronto</button>
-          <button id="btnStartRace" class="btn btn-success hidden">🚀 Avvia Gara</button>
+          <button id="btnStartRace" class="btn btn-success hidden">🚀 Inizia Gara</button>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title">💬 Chat Stanza</div>
+        <div class="card-title">💬 Chat della Stanza</div>
         <div id="waitingChatMessages" class="chat-box"></div>
         <form id="waitingChatForm" style="display: flex; gap: 8px;">
           <input type="text" id="waitingChatInput" placeholder="Scrivi un messaggio..." maxlength="140" style="flex: 1;" />
@@ -1182,21 +1063,20 @@
     </section>
 
     <!-- ======================================================================
-         VIEW 4: RACE & TYPING ARENA
+         VIEW 3: ARENA DI TYPING
          ====================================================================== -->
     <section id="viewArena" class="arena-wrapper hidden">
-      <!-- Top Bar -->
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;" id="arenaBadges"></div>
-        <button id="btnExitArena" class="btn btn-secondary btn-sm">← Torna alla Lobby</button>
+        <button id="btnExitArena" class="btn btn-secondary btn-sm">← Torna alla Home</button>
       </div>
 
-      <!-- Animated Race Tracks -->
+      <!-- Piste animate -->
       <div class="card" style="padding: 14px;">
         <div id="raceTracks" class="race-tracks"></div>
       </div>
 
-      <!-- Live Metrics -->
+      <!-- Metriche Live -->
       <div class="metrics-bar">
         <div class="metric-box"><div class="metric-val cyan" id="liveWpm">0</div><div class="metric-lbl">WPM Netto</div></div>
         <div class="metric-box"><div class="metric-val green" id="liveAcc">100%</div><div class="metric-lbl">Precisione</div></div>
@@ -1205,7 +1085,7 @@
         <div class="metric-box"><div class="metric-val" id="liveTimer">0.0s</div><div class="metric-lbl" id="liveTimerLbl">Tempo</div></div>
       </div>
 
-      <!-- Typing Area -->
+      <!-- Area di digitazione -->
       <div id="typingCard" class="card typing-card">
         <div class="typing-toolbar">
           <span>Digita il testo qui sotto il più velocemente e precisamente possibile</span>
@@ -1219,7 +1099,6 @@
           <div class="typing-text-inner" id="typingTextInner"></div>
         </div>
 
-        <!-- Hidden input for mobile & reliable keyboard capture -->
         <input type="text" id="hiddenTypingInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
 
         <div id="focusOverlay" class="focus-overlay hidden">
@@ -1230,14 +1109,14 @@
     </section>
 
     <!-- ======================================================================
-         VIEW 5: RESULTS & STATS
+         VIEW 4: RISULTATI, PODIO & GRAFICO WPM
          ====================================================================== -->
     <section id="viewResults" class="card results-card hidden">
       <div class="card-title">
         <span>🏁 Risultati della Gara</span>
-        <div style="display: flex; gap: 8px;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <button id="btnRematch" class="btn btn-primary btn-sm">🔁 Rivincita</button>
-          <button id="btnResultsLobby" class="btn btn-secondary btn-sm">Lobby</button>
+          <button id="btnResultsHome" class="btn btn-secondary btn-sm">Home</button>
         </div>
       </div>
 
@@ -1252,7 +1131,7 @@
               <th>WPM Netto</th>
               <th>Precisione</th>
               <th>Errori</th>
-              <th>Tempo</th>
+              <th>Tempo / Progresso</th>
             </tr>
           </thead>
           <tbody id="resultsTableBody"></tbody>
@@ -1275,130 +1154,39 @@
     <div id="countdownNumber" class="countdown-number">3</div>
   </div>
 
-  <!-- Bot Mode Setup Modal -->
-  <div id="modalBotSetup" class="modal-backdrop hidden">
+  <!-- Joining Handshake Modal -->
+  <div id="modalJoining" class="modal-backdrop hidden">
     <div class="modal">
-      <div class="card-title">🤖 Sfida Bot / Allenamento</div>
-      <form id="botSetupForm">
-        <div class="form-row">
-          <div class="form-group">
-            <label for="botLangSelect">Lingua</label>
-            <select id="botLangSelect">
-              <option value="it">🇮🇹 Italiano</option>
-              <option value="en">🇬🇧 English</option>
-              <option value="mixed">🌍 Misto (IT / EN)</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="botModeSelect">Modalità</label>
-            <select id="botModeSelect">
-              <option value="race">🏁 Gara di Testo</option>
-              <option value="time30">⏱️ Tempo (30s)</option>
-              <option value="time60">⏱️ Tempo (60s)</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label for="botDiffSelect">Difficoltà Testo</label>
-            <select id="botDiffSelect">
-              <option value="normal">Normale</option>
-              <option value="hard">Difficile</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="botCountSelect">Numero di Bot</label>
-            <select id="botCountSelect">
-              <option value="1">1 Bot</option>
-              <option value="2" selected>2 Bot</option>
-              <option value="3">3 Bot (Principiante, Esperto, Pro)</option>
-            </select>
-          </div>
-        </div>
-        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;">
-          <button type="button" id="btnCancelBot" class="btn btn-secondary btn-sm">Annulla</button>
-          <button type="submit" class="btn btn-purple">Avvia Sfida</button>
-        </div>
-      </form>
+      <div style="font-size: 2rem; margin-bottom: 10px;">📡</div>
+      <h3 style="font-family: 'Outfit', sans-serif; margin-bottom: 8px;">Connessione alla stanza...</h3>
+      <p id="joiningStatusMsg" style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 18px;">
+        Invio richiesta all'Host...
+      </p>
+      <button id="btnCancelJoin" class="btn btn-secondary btn-sm">Annulla</button>
     </div>
   </div>
 
   <!-- Toast Container -->
   <div id="toastContainer" class="toast-container"></div>
 
-  <!-- ========================================================================
-       APPLICATION SCRIPT (PLAIN JS + FIREBASE)
-       ======================================================================== -->
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import {
-      getAuth,
-      GoogleAuthProvider,
-      signInWithPopup,
-      signInAnonymously,
-      signInWithCustomToken,
-      onAuthStateChanged,
-      signOut,
-      updateProfile
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import {
-      getFirestore,
-      doc,
-      getDoc,
-      setDoc,
-      updateDoc,
-      onSnapshot,
-      collection
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+  <script>
+    /* ==========================================================================
+       1. CONFIGURAZIONE BROKER MQTT WSS (FAILOVER AUTOMATICO)
+       ========================================================================== */
+    const MQTT_BROKERS = [
+      { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
+      { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' }
+    ];
 
-    /* ========================================================================
-       1. FIREBASE INIT & MULTIPLAYER TRANSPORT DETECTION
-       ======================================================================== */
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'typeclash-default';
-    let firebaseReady = false;
-    let mpMode = 'p2p'; // 'firebase' | 'p2p'
-    let auth = null;
-    let db = null;
+    const AVATARS = [
+      { emoji: '🦊', color: '#00e5ff' },
+      { emoji: '🚀', color: '#a855f7' },
+      { emoji: '🐉', color: '#10b981' },
+      { emoji: '⚡', color: '#f59e0b' },
+      { emoji: '👾', color: '#f43f5e' },
+      { emoji: '🦅', color: '#38bdf8' }
+    ];
 
-    // Stato motore P2P (PeerJS)
-    let p2pPeer = null;
-    let p2pHostConn = null;        // connessione verso l'host (se client)
-    let p2pClientConns = [];       // connessioni dai client (se host)
-    let p2pIsHost = false;
-
-    try {
-      if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-        const cfg = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
-        if (cfg && cfg.apiKey) {
-          const app = initializeApp(cfg);
-          auth = getAuth(app);
-          db = getFirestore(app);
-          firebaseReady = true;
-          mpMode = 'firebase';
-        }
-      }
-    } catch (err) {
-      console.warn("Firebase non disponibile, attivo modalità Online P2P:", err);
-      firebaseReady = false;
-      mpMode = 'p2p';
-    }
-
-    function updateConnectionBadge() {
-      const badge = document.getElementById('connStatusBadge');
-      if (!badge) return;
-      if (mpMode === 'firebase') {
-        badge.className = 'badge badge-cyan';
-        badge.textContent = '● Online · Firebase';
-      } else {
-        badge.className = 'badge badge-green';
-        badge.textContent = '● Online · P2P';
-      }
-    }
-    updateConnectionBadge();
-
-    /* ========================================================================
-       2. RICH TEXT LIBRARY (ITALIAN & ENGLISH, NORMAL & HARD)
-       ======================================================================== */
     const TEXT_LIBRARY = {
       it: {
         normal: [
@@ -1430,118 +1218,53 @@
       }
     };
 
-    function pickRaceText(lang, difficulty, mode) {
-      const targetLen = mode === 'time60' ? 480 : (mode === 'time30' ? 300 : 180);
-      let pool = [];
-      if (lang === 'mixed') {
-        pool = [...TEXT_LIBRARY.it[difficulty], ...TEXT_LIBRARY.en[difficulty]];
-      } else {
-        pool = [...TEXT_LIBRARY[lang][difficulty]];
-      }
-      // Shuffle pool and concatenate until targetLen is reached
-      for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [pool[i], pool[j]] = [pool[j], pool[i]];
-      }
-      let result = pool[0];
-      let idx = 1;
-      while (result.length < targetLen && idx < pool.length) {
-        result += ' ' + pool[idx++];
-      }
-      return result;
-    }
+    /* ==========================================================================
+       2. STATO LOCALE & LOCALSTORAGE (ONLY GUESTS)
+       ========================================================================== */
+    const STORAGE_KEY = 'typeclash_guest_v4';
 
-    function normalizeChar(ch, tolerateAccents) {
-      if (!tolerateAccents) return ch;
-      return ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    }
-
-    /* ========================================================================
-       3. WEB AUDIO API SOUND ENGINE
-       ======================================================================== */
-    let soundEnabled = true;
-    let audioCtx = null;
-
-    function playSound(type) {
-      if (!soundEnabled) return;
+    function loadGuestData() {
       try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const now = audioCtx.currentTime;
-
-        if (type === 'key') {
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(520 + Math.random() * 90, now);
-          osc.frequency.exponentialRampToValueAtTime(160, now + 0.025);
-          gain.gain.setValueAtTime(0.06, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start(now);
-          osc.stop(now + 0.03);
-        } else if (type === 'error') {
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(175, now);
-          osc.frequency.linearRampToValueAtTime(115, now + 0.08);
-          gain.gain.setValueAtTime(0.09, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start(now);
-          osc.stop(now + 0.09);
-        } else if (type === 'beep' || type === 'go') {
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(type === 'go' ? 880 : 440, now);
-          gain.gain.setValueAtTime(0.14, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + (type === 'go' ? 0.28 : 0.14));
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start(now);
-          osc.stop(now + (type === 'go' ? 0.28 : 0.14));
-        } else if (type === 'win') {
-          [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(freq, now + idx * 0.09);
-            gain.gain.setValueAtTime(0.14, now + idx * 0.09);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.3);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            osc.start(now + idx * 0.09);
-            osc.stop(now + idx * 0.09 + 0.3);
-          });
-        }
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
       } catch (_) {}
+      return {
+        playerId: 'g-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+        name: 'Ospite' + Math.floor(100 + Math.random() * 900),
+        avatarIdx: Math.floor(Math.random() * AVATARS.length),
+        stats: { bestWpm: 0, avgWpm: 0, avgAcc: 0, gamesPlayed: 0, wins: 0 }
+      };
     }
 
-    /* ========================================================================
-       4. APPLICATION STATE
-       ======================================================================== */
-    let currentUser = null;
-    let userProfile = {
-      name: '', avatar: '', bestWpm: 0, avgWpm: 0, avgAcc: 0,
-      gamesPlayed: 0, wins: 0, history: []
-    };
+    let guest = loadGuestData();
+    function saveGuestData() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(guest)); } catch (_) {}
+    }
 
+    // Stato MQTT / Trasporto
+    let mqttClient = null;
+    let currentBrokerIdx = 0;
+    let mqttConnected = false;
+    let activeTopic = null;
+    let transportMode = 'mqtt'; // 'mqtt' (cross-PC su Netlify) | 'local' (fallback BroadcastChannel in Canvas)
+    let localChannel = null;
+
+    // Stato Stanza
     let isBotMode = false;
-    let currentRoomId = null;
-    let currentRoomData = null;
-    let unsubRoom = null;
-    let unsubLobby = null;
-    let unsubLeaderboard = null;
-    let leaderboardCache = [];
-    let currentLbLang = 'it';
+    let isHost = false;
+    let roomCode = null;
+    let roomState = null; // { code, hostId, settings, status, raceId, text, players: [], chat: [] }
+    let currentRaceId = null;
 
-    // Typing Engine State
+    // Handshake & Heartbeat timers
+    let joinRetryTimer = null;
+    let joinAttempts = 0;
+    let pingInterval = null;
+    let hostCleanupInterval = null;
+
+    // Stato Motore Typing
     let raceText = '';
-    let typedChars = []; // array of booleans (true = correct, false = error)
+    let typedChars = [];
     let totalKeystrokes = 0;
     let totalErrors = 0;
     let currentCombo = 0;
@@ -1549,67 +1272,54 @@
     let raceFinished = false;
     let raceStartTime = 0;
     let timerInterval = null;
+    let countdownInterval = null;
     let botInterval = null;
-    let lastSyncTime = 0;
-    let wpmTimeline = []; // [{ t, wpm }]
-    let lastCountdownVal = null;
+    let lastProgressPublish = 0;
+    let wpmTimeline = [];
 
-    const urlParams = new URLSearchParams(window.location.search);
-    let pendingInviteCode = urlParams.get('room') ? urlParams.get('room').toUpperCase().trim() : null;
-
-    /* ========================================================================
-       5. DOM REFERENCES
-       ======================================================================== */
+    /* ==========================================================================
+       3. RIFERIMENTI DOM
+       ========================================================================== */
     const views = {
-      auth: document.getElementById('viewAuth'),
-      lobby: document.getElementById('viewLobby'),
+      home: document.getElementById('viewHome'),
       waiting: document.getElementById('viewWaiting'),
       arena: document.getElementById('viewArena'),
       results: document.getElementById('viewResults')
     };
 
     const el = {
+      connPill: document.getElementById('connPill'),
+      connStatusText: document.getElementById('connStatusText'),
+      btnRetryConn: document.getElementById('btnRetryConn'),
       btnAudioToggle: document.getElementById('btnAudioToggle'),
-      headerUserPill: document.getElementById('headerUserPill'),
-      headerAvatar: document.getElementById('headerAvatar'),
-      headerUserName: document.getElementById('headerUserName'),
-      btnLogout: document.getElementById('btnLogout'),
 
-      btnGoogleLogin: document.getElementById('btnGoogleLogin'),
-      guestLoginForm: document.getElementById('guestLoginForm'),
-      guestNicknameInput: document.getElementById('guestNicknameInput'),
-
-      lobbyAvatar: document.getElementById('lobbyAvatar'),
-      lobbyUserName: document.getElementById('lobbyUserName'),
-      lobbyUserSub: document.getElementById('lobbyUserSub'),
+      myAvatarPreview: document.getElementById('myAvatarPreview'),
+      nicknameInput: document.getElementById('nicknameInput'),
+      avatarPicker: document.getElementById('avatarPicker'),
       statBestWpm: document.getElementById('statBestWpm'),
       statAvgWpm: document.getElementById('statAvgWpm'),
       statAvgAcc: document.getElementById('statAvgAcc'),
       statWins: document.getElementById('statWins'),
-      btnOpenBotModal: document.getElementById('btnOpenBotModal'),
 
       createRoomForm: document.getElementById('createRoomForm'),
-      roomNameInput: document.getElementById('roomNameInput'),
       roomLangSelect: document.getElementById('roomLangSelect'),
       roomModeSelect: document.getElementById('roomModeSelect'),
       roomDiffSelect: document.getElementById('roomDiffSelect'),
       roomMaxPlayersSelect: document.getElementById('roomMaxPlayersSelect'),
+
       joinCodeForm: document.getElementById('joinCodeForm'),
       joinCodeInput: document.getElementById('joinCodeInput'),
 
-      tabBtnRooms: document.getElementById('tabBtnRooms'),
-      tabBtnLeaderboard: document.getElementById('tabBtnLeaderboard'),
-      panelOpenRooms: document.getElementById('panelOpenRooms'),
-      panelLeaderboard: document.getElementById('panelLeaderboard'),
-      openRoomsList: document.getElementById('openRoomsList'),
-      lbFilterIt: document.getElementById('lbFilterIt'),
-      lbFilterEn: document.getElementById('lbFilterEn'),
-      leaderboardList: document.getElementById('leaderboardList'),
+      botSetupForm: document.getElementById('botSetupForm'),
+      botLangSelect: document.getElementById('botLangSelect'),
+      botModeSelect: document.getElementById('botModeSelect'),
+      botDiffSelect: document.getElementById('botDiffSelect'),
+      botCountSelect: document.getElementById('botCountSelect'),
 
-      waitingRoomTitle: document.getElementById('waitingRoomTitle'),
       waitingRoomCode: document.getElementById('waitingRoomCode'),
       waitingRoomMeta: document.getElementById('waitingRoomMeta'),
       waitingPlayersList: document.getElementById('waitingPlayersList'),
+      btnCopyCode: document.getElementById('btnCopyCode'),
       btnCopyInvite: document.getElementById('btnCopyInvite'),
       btnToggleReady: document.getElementById('btnToggleReady'),
       btnStartRace: document.getElementById('btnStartRace'),
@@ -1629,7 +1339,6 @@
       liveTimerLbl: document.getElementById('liveTimerLbl'),
       typingCard: document.getElementById('typingCard'),
       chkTolerateAccents: document.getElementById('chkTolerateAccents'),
-      typingViewport: document.getElementById('typingViewport'),
       typingTextInner: document.getElementById('typingTextInner'),
       hiddenTypingInput: document.getElementById('hiddenTypingInput'),
       focusOverlay: document.getElementById('focusOverlay'),
@@ -1637,26 +1346,85 @@
       countdownOverlay: document.getElementById('countdownOverlay'),
       countdownNumber: document.getElementById('countdownNumber'),
 
+      modalJoining: document.getElementById('modalJoining'),
+      joiningStatusMsg: document.getElementById('joiningStatusMsg'),
+      btnCancelJoin: document.getElementById('btnCancelJoin'),
+
       podiumContainer: document.getElementById('podiumContainer'),
       resultsTableBody: document.getElementById('resultsTableBody'),
       wpmChartCanvas: document.getElementById('wpmChartCanvas'),
       btnRematch: document.getElementById('btnRematch'),
-      btnResultsLobby: document.getElementById('btnResultsLobby'),
-
-      modalBotSetup: document.getElementById('modalBotSetup'),
-      botSetupForm: document.getElementById('botSetupForm'),
-      botLangSelect: document.getElementById('botLangSelect'),
-      botModeSelect: document.getElementById('botModeSelect'),
-      botDiffSelect: document.getElementById('botDiffSelect'),
-      botCountSelect: document.getElementById('botCountSelect'),
-      btnCancelBot: document.getElementById('btnCancelBot'),
+      btnResultsHome: document.getElementById('btnResultsHome'),
 
       toastContainer: document.getElementById('toastContainer')
     };
 
-    /* ========================================================================
-       6. UI HELPERS
-       ======================================================================== */
+    /* ==========================================================================
+       4. WEB AUDIO API (EFFETTI SONORI)
+       ========================================================================== */
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function playSound(type) {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+
+        if (type === 'key') {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520 + Math.random() * 80, now);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.025);
+          gain.gain.setValueAtTime(0.055, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(now); osc.stop(now + 0.03);
+        } else if (type === 'error') {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(170, now);
+          osc.frequency.linearRampToValueAtTime(110, now + 0.08);
+          gain.gain.setValueAtTime(0.085, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(now); osc.stop(now + 0.09);
+        } else if (type === 'beep' || type === 'go') {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(type === 'go' ? 880 : 440, now);
+          gain.gain.setValueAtTime(0.13, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + (type === 'go' ? 0.28 : 0.14));
+          osc.connect(gain); gain.connect(audioCtx.destination);
+          osc.start(now); osc.stop(now + (type === 'go' ? 0.28 : 0.14));
+        } else if (type === 'win') {
+          [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+            gain.gain.setValueAtTime(0.13, now + idx * 0.09);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.28);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(now + idx * 0.09); osc.stop(now + idx * 0.09 + 0.28);
+          });
+        }
+      } catch (_) {}
+    }
+
+    el.btnAudioToggle.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      el.btnAudioToggle.textContent = soundEnabled ? '🔊' : '🔇';
+      showToast(soundEnabled ? 'Suoni attivati' : 'Suoni disattivati');
+    });
+
+    /* ==========================================================================
+       5. UTILITÀ UI & HELPER
+       ========================================================================== */
     function showView(name) {
       Object.entries(views).forEach(([k, node]) => node.classList.toggle('hidden', k !== name));
     }
@@ -1669,27 +1437,14 @@
       setTimeout(() => {
         t.style.opacity = '0';
         setTimeout(() => t.remove(), 220);
-      }, 3200);
+      }, 3400);
     }
 
     function escapeHtml(str) {
       return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
     }
 
-    function renderAvatar(node, name, photoURL) {
-      node.innerHTML = '';
-      if (photoURL) {
-        const img = document.createElement('img');
-        img.src = photoURL;
-        img.alt = name;
-        img.onerror = () => { node.textContent = (name || 'G').charAt(0).toUpperCase(); };
-        node.appendChild(img);
-      } else {
-        node.textContent = (name || 'G').charAt(0).toUpperCase();
-      }
-    }
-
-    function copyTextToClipboard(text) {
+    function copyTextToClipboard(text, successMsg) {
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -1698,15 +1453,16 @@
       ta.select();
       try {
         document.execCommand('copy');
-        showToast('Link di invito copiato!', 'success');
+        showToast(successMsg, 'success');
       } catch (_) {
-        showToast('Codice stanza: ' + currentRoomId, 'warning');
+        showToast('Copia manuale: ' + text, 'warning');
       }
       document.body.removeChild(ta);
     }
 
     function generateRoomCode() {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      // Esclude caratteri ambigui: 0, O, 1, I, L
+      const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
       let out = '';
       for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
       return out;
@@ -1717,630 +1473,561 @@
     }
 
     function modeLabel(mode) {
-      return mode === 'race' ? '🏁 Gara di Testo' : mode === 'time30' ? '⏱️ 30s' : '⏱️ 60s';
+      return mode === 'race' ? '🏁 Gara di Testo' : mode === 'time30' ? '⏱️ Sprint 30s' : '⏱️ Sprint 60s';
     }
 
-    /* ========================================================================
-       7. AUTH & PROFILE (FIRESTORE)
-       ======================================================================== */
-    async function loadOrCreateProfile(uid, name, avatar) {
-      userProfile = { name: name || 'Giocatore', avatar: avatar || '', bestWpm: 0, avgWpm: 0, avgAcc: 0, gamesPlayed: 0, wins: 0, history: [] };
-      if (!firebaseReady || !db) {
-        updateProfileUI();
-        return;
+    function pickRaceText(lang, difficulty, mode) {
+      const targetLen = mode === 'time60' ? 480 : (mode === 'time30' ? 300 : 180);
+      let pool = lang === 'mixed'
+        ? [...TEXT_LIBRARY.it[difficulty], ...TEXT_LIBRARY.en[difficulty]]
+        : [...TEXT_LIBRARY[lang][difficulty]];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
       }
-      try {
-        const ref = doc(db, 'artifacts', appId, 'users', uid, 'profile', 'main');
-        const snap = await getDoc(ref);
-        if (snap.exists()) {
-          userProfile = { ...userProfile, ...snap.data() };
-        } else {
-          await setDoc(ref, userProfile);
-        }
-      } catch (err) {
-        console.warn("Profilo locale:", err);
+      let result = pool[0];
+      let idx = 1;
+      while (result.length < targetLen && idx < pool.length) {
+        result += ' ' + pool[idx++];
       }
-      updateProfileUI();
+      return result;
     }
 
-    async function saveMatchToProfile(wpm, acc, won, lang) {
-      const n = userProfile.gamesPlayed || 0;
-      userProfile.gamesPlayed = n + 1;
-      if (won) userProfile.wins = (userProfile.wins || 0) + 1;
-      if (wpm > (userProfile.bestWpm || 0)) userProfile.bestWpm = wpm;
-      userProfile.avgWpm = Math.round(((userProfile.avgWpm || 0) * n + wpm) / (n + 1));
-      userProfile.avgAcc = Math.round(((userProfile.avgAcc || 0) * n + acc) / (n + 1));
-      userProfile.history = [...(userProfile.history || []).slice(-9), { wpm, acc, lang, ts: Date.now() }];
-      updateProfileUI();
-
-      if (!firebaseReady || !db || !currentUser) return;
-      try {
-        const profRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'profile', 'main');
-        await setDoc(profRef, userProfile, { merge: true });
-
-        // Update Global Leaderboard for IT or EN
-        const lbLang = lang === 'en' ? 'en' : 'it';
-        const lbDocId = `${currentUser.uid}_${lbLang}`;
-        const lbRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', lbDocId);
-        const existing = await getDoc(lbRef);
-        if (!existing.exists() || wpm > (existing.data().wpm || 0)) {
-          await setDoc(lbRef, {
-            uid: currentUser.uid,
-            name: userProfile.name,
-            avatar: userProfile.avatar || '',
-            lang: lbLang,
-            wpm,
-            acc,
-            updatedAt: Date.now()
-          });
-        }
-      } catch (err) {
-        console.warn("Errore salvataggio stats/leaderboard:", err);
-      }
+    function normalizeChar(ch, tolerateAccents) {
+      if (!tolerateAccents) return ch;
+      return ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     }
 
-    function updateProfileUI() {
-      if (!currentUser) return;
-      el.headerUserPill.classList.remove('hidden');
-      el.btnLogout.classList.remove('hidden');
-      el.headerUserName.textContent = userProfile.name;
-      renderAvatar(el.headerAvatar, userProfile.name, userProfile.avatar);
-
-      el.lobbyUserName.textContent = userProfile.name;
-      el.lobbyUserSub.textContent = currentUser.isGuest ? 'Account Ospite' : 'Account Google';
-      renderAvatar(el.lobbyAvatar, userProfile.name, userProfile.avatar);
-      el.statBestWpm.textContent = userProfile.bestWpm || 0;
-      el.statAvgWpm.textContent = userProfile.avgWpm || 0;
-      el.statAvgAcc.textContent = (userProfile.avgAcc || 0) + '%';
-      el.statWins.textContent = userProfile.wins || 0;
+    function getMyAvatar() {
+      return AVATARS[guest.avatarIdx] || AVATARS[0];
     }
 
-    async function handlePostLogin() {
-      updateProfileUI();
-      showView('lobby');
-      subscribeLobbyAndLeaderboard();
-      if (pendingInviteCode) {
-        const code = pendingInviteCode;
-        pendingInviteCode = null;
-        await joinRoomByCode(code);
-      }
+    function updateGuestUI() {
+      el.nicknameInput.value = guest.name;
+      const av = getMyAvatar();
+      el.myAvatarPreview.textContent = av.emoji;
+      el.myAvatarPreview.style.background = av.color;
+      el.statBestWpm.textContent = guest.stats.bestWpm || 0;
+      el.statAvgWpm.textContent = guest.stats.avgWpm || 0;
+      el.statAvgAcc.textContent = (guest.stats.avgAcc || 0) + '%';
+      el.statWins.textContent = guest.stats.wins || 0;
     }
 
-    el.btnGoogleLogin.addEventListener('click', async () => {
-      if (!firebaseReady || !auth) {
-        await loginAsResilientGuest('Giocatore-' + Math.floor(100 + Math.random() * 900), 'Accesso Google non configurato qui: accesso Ospite attivato!');
-        return;
-      }
-      try {
-        const res = await signInWithPopup(auth, new GoogleAuthProvider());
-        const u = res.user;
-        currentUser = { uid: u.uid, name: u.displayName || 'Giocatore', avatar: u.photoURL || '', isGuest: false };
-        await loadOrCreateProfile(u.uid, currentUser.name, currentUser.avatar);
-        showToast(`Benvenuto, ${currentUser.name}!`, 'success');
-        await handlePostLogin();
-      } catch (err) {
-        console.warn("Fallback automatico da Google a Ospite:", err);
-        const suggested = el.guestNicknameInput.value.trim() || ('Player-' + Math.floor(100 + Math.random() * 900));
-        await loginAsResilientGuest(suggested, 'Popup Google bloccato: entrato automaticamente come Ospite!');
-      }
-    });
-
-    async function loginAsResilientGuest(nick, toastMsg) {
-      try {
-        if (firebaseReady && auth) {
-          let user = auth.currentUser;
-          if (!user) {
-            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-              user = (await signInWithCustomToken(auth, __initial_auth_token)).user;
-            } else {
-              user = (await signInAnonymously(auth)).user;
-            }
-          }
-          try { await updateProfile(user, { displayName: nick }); } catch (_) {}
-          currentUser = { uid: user.uid, name: nick, avatar: '', isGuest: true };
-          await loadOrCreateProfile(user.uid, nick, '');
-        } else {
-          currentUser = { uid: 'p2p-' + crypto.randomUUID(), name: nick, avatar: '', isGuest: true };
-          userProfile.name = nick;
-        }
-        showToast(toastMsg || `Accesso effettuato come ${nick}`, 'success');
-        await handlePostLogin();
-      } catch (err) {
-        console.warn("Errore auth Firebase, fallback P2P locale:", err);
-        mpMode = 'p2p';
-        firebaseReady = false;
-        updateConnectionBadge();
-        currentUser = { uid: 'p2p-' + crypto.randomUUID(), name: nick, avatar: '', isGuest: true };
-        userProfile.name = nick;
-        showToast(`Connesso in modalità Online P2P come ${nick}`, 'success');
-        await handlePostLogin();
-      }
-    }
-
-    el.guestLoginForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const nick = el.guestNicknameInput.value.trim();
-      if (!nick) return;
-      await loginAsResilientGuest(nick, `Accesso effettuato come ${nick}`);
-    });
-
-    el.guestLoginForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const nick = el.guestNicknameInput.value.trim();
-      if (!nick) return;
-      try {
-        if (firebaseReady && auth) {
-          let user = auth.currentUser;
-          if (!user) {
-            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-              user = (await signInWithCustomToken(auth, __initial_auth_token)).user;
-            } else {
-              user = (await signInAnonymously(auth)).user;
-            }
-          }
-          try { await updateProfile(user, { displayName: nick }); } catch (_) {}
-          currentUser = { uid: user.uid, name: nick, avatar: '', isGuest: true };
-          await loadOrCreateProfile(user.uid, nick, '');
-        } else {
-          currentUser = { uid: 'local-' + crypto.randomUUID(), name: nick, avatar: '', isGuest: true };
-          userProfile.name = nick;
-        }
-        showToast(`Accesso effettuato come ${nick}`, 'success');
-        await handlePostLogin();
-      } catch (err) {
-        console.error(err);
-        showToast('Errore durante l\'accesso.', 'error');
-      }
-    });
-
-    el.btnLogout.addEventListener('click', async () => {
-      stopAllTimers();
-      if (unsubRoom) unsubRoom();
-      if (unsubLobby) unsubLobby();
-      if (unsubLeaderboard) unsubLeaderboard();
-      if (firebaseReady && auth) try { await signOut(auth); } catch (_) {}
-      currentUser = null;
-      el.headerUserPill.classList.add('hidden');
-      el.btnLogout.classList.add('hidden');
-      showView('auth');
-    });
-
-    /* ========================================================================
-       8. LOBBY, ROOMS & LEADERBOARD SUBSCRIPTIONS
-       ======================================================================== */
-    function subscribeLobbyAndLeaderboard() {
-      if (mpMode !== 'firebase' || !firebaseReady || !db || !currentUser) {
-        el.openRoomsList.innerHTML = '<div style="color: var(--text-secondary); font-size: 0.85rem;">Modalità <strong>Online P2P</strong> attiva: crea una stanza e condividi il <strong>Codice</strong> o il <strong>Link di Invito</strong> con i tuoi amici per giocare insieme!</div>';
-        return;
-      }
-      if (unsubLobby) unsubLobby();
-      if (unsubLeaderboard) unsubLeaderboard();
-
-      const roomsCol = collection(db, 'artifacts', appId, 'public', 'data', 'rooms');
-      unsubLobby = onSnapshot(roomsCol, (snap) => {
-        const rooms = [];
-        snap.forEach(d => {
-          const r = { id: d.id, ...d.data() };
-          if (r.status === 'waiting' && (r.players || []).length < r.maxPlayers) {
-            rooms.push(r);
-          }
+    function initAvatarPicker() {
+      el.avatarPicker.innerHTML = '';
+      AVATARS.forEach((av, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'avatar-opt' + (idx === guest.avatarIdx ? ' selected' : '');
+        btn.textContent = av.emoji;
+        btn.style.background = av.color + '26';
+        btn.addEventListener('click', () => {
+          guest.avatarIdx = idx;
+          saveGuestData();
+          updateGuestUI();
+          initAvatarPicker();
         });
-        rooms.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-        renderOpenRooms(rooms);
-      }, err => console.error("Errore stanze:", err));
-
-      const lbCol = collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard');
-      unsubLeaderboard = onSnapshot(lbCol, (snap) => {
-        leaderboardCache = [];
-        snap.forEach(d => leaderboardCache.push(d.data()));
-        renderLeaderboard();
-      }, err => console.error("Errore leaderboard:", err));
+        el.avatarPicker.appendChild(btn);
+      });
     }
 
-    function renderOpenRooms(rooms) {
-      el.openRoomsList.innerHTML = '';
-      if (rooms.length === 0) {
-        el.openRoomsList.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem;">Nessuna stanza aperta. Creane una tu o sfida i Bot!</div>';
+    el.nicknameInput.addEventListener('input', () => {
+      const val = el.nicknameInput.value.trim();
+      if (val) {
+        guest.name = val;
+        saveGuestData();
+      }
+    });
+
+    function recordLocalStats(wpm, acc, won) {
+      const s = guest.stats;
+      const n = s.gamesPlayed || 0;
+      s.gamesPlayed = n + 1;
+      if (won) s.wins = (s.wins || 0) + 1;
+      if (wpm > (s.bestWpm || 0)) s.bestWpm = wpm;
+      s.avgWpm = Math.round(((s.avgWpm || 0) * n + wpm) / (n + 1));
+      s.avgAcc = Math.round(((s.avgAcc || 0) * n + acc) / (n + 1));
+      saveGuestData();
+      updateGuestUI();
+    }
+
+    /* ==========================================================================
+       6. CONNESSIONE MQTT OVER WSS CON FAILOVER + FALLBACK CANVAS
+       ========================================================================== */
+    function isTransportReady() {
+      return (transportMode === 'mqtt' && mqttConnected) || transportMode === 'local';
+    }
+
+    function setConnBadge(state, text) {
+      el.connPill.className = 'conn-pill ' + state;
+      el.connStatusText.textContent = text;
+      el.btnRetryConn.classList.toggle('hidden', state === 'online');
+    }
+
+    function enableLocalFallback(reason) {
+      transportMode = 'local';
+      mqttConnected = false;
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (_) {}
+        mqttClient = null;
+      }
+      if (!localChannel && typeof BroadcastChannel !== 'undefined') {
+        try {
+          localChannel = new BroadcastChannel('typeclash-net-v4-local');
+          localChannel.onmessage = (ev) => {
+            if (!ev.data || ev.data.topic !== activeTopic) return;
+            handleMqttMessage(ev.data.msg);
+          };
+        } catch (_) {}
+      }
+      setConnBadge('online', '● Preview Locale (Online su Netlify)');
+      console.info('TypeClash fallback locale attivo:', reason);
+    }
+
+    function canOpenWebSocket(url) {
+      try {
+        if (typeof WebSocket === 'undefined') return false;
+        const probe = new WebSocket(url);
+        probe.onerror = () => {};
+        probe.close();
+        return true;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    function connectMqtt(brokerIdx = 0) {
+      if (typeof mqtt === 'undefined') {
+        enableLocalFallback('Libreria MQTT non caricata');
         return;
       }
-      rooms.forEach(r => {
-        const item = document.createElement('div');
-        item.className = 'list-item';
-        item.innerHTML = `
-          <div>
-            <div style="font-weight: 700; font-size: 0.94rem;">${escapeHtml(r.name)} <span style="color: var(--text-muted); font-size: 0.76rem;">#${r.id}</span></div>
-            <div style="font-size: 0.78rem; color: var(--text-secondary);">${langLabel(r.lang)} • ${modeLabel(r.mode)} • ${(r.players || []).length}/${r.maxPlayers}</div>
-          </div>
-          <button class="btn btn-primary btn-sm">Entra</button>
-        `;
-        item.querySelector('button').addEventListener('click', () => joinRoomByCode(r.id));
-        el.openRoomsList.appendChild(item);
-      });
-    }
 
-    function renderLeaderboard() {
-      const filtered = leaderboardCache
-        .filter(e => e.lang === currentLbLang)
-        .sort((a, b) => (b.wpm || 0) - (a.wpm || 0))
-        .slice(0, 15);
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (_) {}
+        mqttClient = null;
+      }
 
-      el.leaderboardList.innerHTML = '';
-      if (filtered.length === 0) {
-        el.leaderboardList.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem;">Nessun punteggio per questa lingua. Sii il primo!</div>';
+      currentBrokerIdx = brokerIdx % MQTT_BROKERS.length;
+      const broker = MQTT_BROKERS[currentBrokerIdx];
+
+      // Verifica preventiva per evitare SecurityError non gestiti in Canvas/sandbox
+      if (!canOpenWebSocket(broker.url)) {
+        enableLocalFallback('WebSocket bloccati dalla sandbox Canvas');
         return;
       }
-      filtered.forEach((entry, idx) => {
-        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
-        const item = document.createElement('div');
-        item.className = 'list-item';
-        item.innerHTML = `
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-weight: 800; width: 26px;">${medal}</span>
-            <div>
-              <div style="font-weight: 700; font-size: 0.9rem;">${escapeHtml(entry.name)}</div>
-              <div style="font-size: 0.75rem; color: var(--text-secondary);">Precisione ${entry.acc || 100}%</div>
-            </div>
-          </div>
-          <div style="font-family: 'JetBrains Mono', monospace; font-weight: 800; color: var(--neon-cyan);">${entry.wpm} WPM</div>
-        `;
-        el.leaderboardList.appendChild(item);
+
+      transportMode = 'mqtt';
+      mqttConnected = false;
+      setConnBadge('reconnecting', `● Connessione (${broker.name})...`);
+
+      const clientId = 'tc_' + guest.playerId + '_' + Math.random().toString(16).slice(2, 6);
+      let client;
+      try {
+        client = mqtt.connect(broker.url, {
+          clientId,
+          clean: true,
+          connectTimeout: 5500,
+          reconnectPeriod: 0 // gestiamo noi il failover deterministico tra broker
+        });
+      } catch (err) {
+        enableLocalFallback('Connessione WebSocket non consentita');
+        return;
+      }
+      mqttClient = client;
+
+      let settled = false;
+      const failoverTimer = setTimeout(() => {
+        if (!settled && !mqttConnected) {
+          settled = true;
+          try { client.end(true); } catch (_) {}
+          if (brokerIdx + 1 < MQTT_BROKERS.length) {
+            connectMqtt(brokerIdx + 1);
+          } else {
+            setConnBadge('offline', '● Offline · Server irraggiungibili');
+          }
+        }
+      }, 6000);
+
+      client.on('connect', () => {
+        settled = true;
+        clearTimeout(failoverTimer);
+        mqttConnected = true;
+        setConnBadge('online', `● Connesso · Online (${broker.name})`);
+        if (activeTopic) {
+          client.subscribe(activeTopic);
+        }
+      });
+
+      client.on('message', (topic, payload) => {
+        if (topic !== activeTopic) return;
+        try {
+          const msg = JSON.parse(payload.toString());
+          handleMqttMessage(msg);
+        } catch (err) {
+          console.warn('Pacchetto MQTT non valido:', err);
+        }
+      });
+
+      client.on('error', (err) => {
+        if (err && (err.name === 'SecurityError' || String(err.message || '').includes('not allowed'))) {
+          settled = true;
+          clearTimeout(failoverTimer);
+          enableLocalFallback('SecurityError su WebSocket');
+          return;
+        }
+        if (!settled) {
+          settled = true;
+          clearTimeout(failoverTimer);
+          try { client.end(true); } catch (_) {}
+          if (brokerIdx + 1 < MQTT_BROKERS.length) {
+            connectMqtt(brokerIdx + 1);
+          } else {
+            setConnBadge('offline', '● Offline');
+          }
+        }
+      });
+
+      client.on('close', () => {
+        if (transportMode === 'mqtt' && mqttConnected) {
+          mqttConnected = false;
+          setConnBadge('reconnecting', '● Riconnessione...');
+          setTimeout(() => connectMqtt(currentBrokerIdx), 2000);
+        }
       });
     }
 
-    // Lobby Tabs & Leaderboard Filter
-    el.tabBtnRooms.addEventListener('click', () => {
-      el.tabBtnRooms.classList.add('active');
-      el.tabBtnLeaderboard.classList.remove('active');
-      el.panelOpenRooms.classList.remove('hidden');
-      el.panelLeaderboard.classList.add('hidden');
-    });
+    el.btnRetryConn.addEventListener('click', () => connectMqtt(0));
 
-    el.tabBtnLeaderboard.addEventListener('click', () => {
-      el.tabBtnLeaderboard.classList.add('active');
-      el.tabBtnRooms.classList.remove('active');
-      el.panelLeaderboard.classList.remove('hidden');
-      el.panelOpenRooms.classList.add('hidden');
-      renderLeaderboard();
-    });
-
-    el.lbFilterIt.addEventListener('click', () => {
-      currentLbLang = 'it';
-      el.lbFilterIt.style.borderColor = 'var(--neon-cyan)';
-      el.lbFilterEn.style.borderColor = 'var(--border-subtle)';
-      renderLeaderboard();
-    });
-
-    el.lbFilterEn.addEventListener('click', () => {
-      currentLbLang = 'en';
-      el.lbFilterEn.style.borderColor = 'var(--neon-cyan)';
-      el.lbFilterIt.style.borderColor = 'var(--border-subtle)';
-      renderLeaderboard();
-    });
-
-    /* ========================================================================
-       9. MULTIPLAYER ROOM CREATION, JOINING & WAITING ROOM (FIREBASE + P2P)
-       ======================================================================== */
-    function cleanupP2P() {
-      p2pClientConns.forEach(c => { try { c.close(); } catch (_) {} });
-      p2pClientConns = [];
-      if (p2pHostConn) { try { p2pHostConn.close(); } catch (_) {} p2pHostConn = null; }
-      if (p2pPeer) { try { p2pPeer.destroy(); } catch (_) {} p2pPeer = null; }
-      p2pIsHost = false;
-    }
-
-    function p2pBroadcastState() {
-      if (!p2pIsHost || !currentRoomData) return;
-      p2pClientConns.forEach(conn => {
-        if (conn && conn.open) {
-          try { conn.send({ type: 'state', room: currentRoomData }); } catch (_) {}
+    function publishRoomMsg(payload) {
+      if (!activeTopic) return;
+      const packet = { ...payload, senderId: guest.playerId };
+      if (transportMode === 'local') {
+        if (localChannel) {
+          try { localChannel.postMessage({ topic: activeTopic, msg: packet }); } catch (_) {}
         }
-      });
-      handleRoomStateUpdate(currentRoomData);
+        return;
+      }
+      if (!mqttClient || !mqttConnected) return;
+      try {
+        mqttClient.publish(activeTopic, JSON.stringify(packet));
+      } catch (_) {}
     }
 
-    function p2pSendToHost(payload) {
-      if (p2pIsHost) {
-        processP2PAction(payload);
-      } else if (p2pHostConn && p2pHostConn.open) {
-        p2pHostConn.send(payload);
+    function subscribeToRoom(code) {
+      const topic = `typeclash-net-v4/room/${code}`;
+      if (transportMode === 'mqtt' && activeTopic && mqttClient && mqttConnected) {
+        try { mqttClient.unsubscribe(activeTopic); } catch (_) {}
+      }
+      activeTopic = topic;
+      if (transportMode === 'mqtt' && mqttClient && mqttConnected) {
+        mqttClient.subscribe(activeTopic);
       }
     }
 
-    function processP2PAction(msg) {
-      if (!p2pIsHost || !currentRoomData) return;
-      if (msg.type === 'join') {
-        const exists = currentRoomData.players.some(p => p.uid === msg.player.uid);
-        if (!exists && currentRoomData.players.length < currentRoomData.maxPlayers && currentRoomData.status === 'waiting') {
-          currentRoomData.players.push(msg.player);
-        }
-        p2pBroadcastState();
-      } else if (msg.type === 'ready') {
-        currentRoomData.players = currentRoomData.players.map(p =>
-          p.uid === msg.uid ? { ...p, ready: !p.ready } : p
-        );
-        p2pBroadcastState();
-      } else if (msg.type === 'chat') {
-        currentRoomData.chat = [...(currentRoomData.chat || []).slice(-35), { author: msg.author, text: msg.text }];
-        p2pBroadcastState();
-      } else if (msg.type === 'progress') {
-        currentRoomData.players = currentRoomData.players.map(p =>
-          p.uid === msg.uid ? { ...p, ...msg.stats } : p
-        );
-        if (currentRoomData.players.every(p => p.finished)) {
-          currentRoomData.status = 'finished';
-        }
-        p2pBroadcastState();
-      } else if (msg.type === 'leave') {
-        currentRoomData.players = currentRoomData.players.filter(p => p.uid !== msg.uid);
-        p2pBroadcastState();
-      }
+    /* ==========================================================================
+       7. PROTOCOLLO STANZA ROBUSTO (HOST & GUEST)
+       ========================================================================== */
+    function makePlayerObj() {
+      const av = getMyAvatar();
+      return {
+        playerId: guest.playerId,
+        name: guest.name || 'Ospite',
+        emoji: av.emoji,
+        color: av.color,
+        ready: isHost,
+        progress: 0,
+        wpm: 0,
+        accuracy: 100,
+        errors: 0,
+        finished: false,
+        finishTimeMs: 0,
+        lastSeen: Date.now()
+      };
     }
 
-    function startP2PHostRoom(roomData) {
-      cleanupP2P();
+    // Crea Stanza (Host)
+    el.createRoomForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!isTransportReady()) {
+        showToast('Attendi la connessione Online o clicca Riprova.', 'warning');
+        return;
+      }
+      const nick = el.nicknameInput.value.trim();
+      if (!nick) {
+        showToast('Inserisci prima un Nickname.', 'warning');
+        el.nicknameInput.focus();
+        return;
+      }
+      guest.name = nick;
+      saveGuestData();
+
+      stopAllRoomActivity();
       isBotMode = false;
-      p2pIsHost = true;
-      currentRoomId = roomData.id;
-      currentRoomData = roomData;
+      isHost = true;
+      roomCode = generateRoomCode();
+      subscribeToRoom(roomCode);
 
-      if (typeof Peer === 'undefined') {
-        showToast('Libreria P2P in caricamento, riprova tra un istante.', 'warning');
-        return;
-      }
-
-      const peerId = 'typeclash-room-' + roomData.id;
-      p2pPeer = new Peer(peerId);
-
-      p2pPeer.on('open', () => {
-        showToast(`Stanza P2P #${roomData.id} pronta! Condividi il link.`, 'success');
-        handleRoomStateUpdate(currentRoomData);
-      });
-
-      p2pPeer.on('connection', (conn) => {
-        p2pClientConns.push(conn);
-        conn.on('data', (data) => processP2PAction(data));
-        conn.on('close', () => {
-          p2pClientConns = p2pClientConns.filter(c => c !== conn);
-        });
-      });
-
-      p2pPeer.on('error', (err) => {
-        console.warn('Errore PeerJS Host:', err);
-        showToast('Connessione P2P: ' + (err.type || 'riprova'), 'warning');
-      });
-
-      handleRoomStateUpdate(currentRoomData);
-    }
-
-    function joinP2PRoom(roomId) {
-      cleanupP2P();
-      isBotMode = false;
-      p2pIsHost = false;
-      currentRoomId = roomId;
-
-      if (typeof Peer === 'undefined') {
-        showToast('Libreria P2P non disponibile.', 'error');
-        return;
-      }
-
-      showToast(`Connessione alla stanza #${roomId}...`, 'info');
-      p2pPeer = new Peer();
-
-      p2pPeer.on('open', () => {
-        const conn = p2pPeer.connect('typeclash-room-' + roomId, { reliable: true });
-        p2pHostConn = conn;
-
-        conn.on('open', () => {
-          showToast(`Connesso alla stanza #${roomId}!`, 'success');
-          conn.send({
-            type: 'join',
-            player: {
-              uid: currentUser.uid,
-              name: userProfile.name,
-              avatar: userProfile.avatar || '',
-              ready: false,
-              progress: 0,
-              wpm: 0,
-              acc: 100,
-              errors: 0,
-              finished: false,
-              finishTime: 0
-            }
-          });
-        });
-
-        conn.on('data', (data) => {
-          if (data && data.type === 'state' && data.room) {
-            handleRoomStateUpdate(data.room);
-          }
-        });
-
-        conn.on('close', () => {
-          showToast('Connessione con l\'host chiusa.', 'warning');
-          exitToLobby();
-        });
-      });
-
-      p2pPeer.on('error', (err) => {
-        console.warn('Errore PeerJS Client:', err);
-        showToast(`Stanza "${roomId}" non trovata o host offline.`, 'error');
-        exitToLobby();
-      });
-    }
-
-    function handleRoomStateUpdate(nextRoomData) {
-      const prevStatus = currentRoomData ? currentRoomData.status : null;
-      currentRoomData = nextRoomData;
-
-      if (currentRoomData.status === 'waiting') {
-        stopAllTimers();
-        showView('waiting');
-        renderWaitingRoom();
-      } else if (currentRoomData.status === 'countdown' || currentRoomData.status === 'racing') {
-        if (prevStatus !== 'countdown' && prevStatus !== 'racing') {
-          initArenaForRace();
-        }
-        renderRaceTracks();
-        handleMultiplayerCountdown();
-      } else if (currentRoomData.status === 'finished') {
-        if (!raceFinished) finishMyRace(false);
-        stopAllTimers();
-        showView('results');
-        renderResultsView();
-      }
-    }
-
-    el.createRoomForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!currentUser) return;
-      const roomId = generateRoomCode();
-      const roomData = {
-        id: roomId,
-        name: el.roomNameInput.value.trim() || `Arena di ${userProfile.name}`,
-        hostUid: currentUser.uid,
-        lang: el.roomLangSelect.value,
-        mode: el.roomModeSelect.value,
-        difficulty: el.roomDiffSelect.value,
-        maxPlayers: parseInt(el.roomMaxPlayersSelect.value, 10),
+      roomState = {
+        code: roomCode,
+        hostId: guest.playerId,
+        settings: {
+          lang: el.roomLangSelect.value,
+          mode: el.roomModeSelect.value,
+          difficulty: el.roomDiffSelect.value,
+          maxPlayers: parseInt(el.roomMaxPlayersSelect.value, 10)
+        },
         status: 'waiting',
+        raceId: null,
         text: '',
-        startAt: 0,
-        createdAt: Date.now(),
-        players: [{
-          uid: currentUser.uid,
-          name: userProfile.name,
-          avatar: userProfile.avatar || '',
-          ready: true,
-          progress: 0,
-          wpm: 0,
-          acc: 100,
-          errors: 0,
-          finished: false,
-          finishTime: 0
-        }],
+        players: [makePlayerObj()],
         chat: []
       };
 
-      el.roomNameInput.value = '';
-
-      if (mpMode === 'firebase' && firebaseReady && db) {
-        try {
-          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId), roomData);
-          enterMultiplayerRoom(roomId);
-          return;
-        } catch (err) {
-          console.warn("Errore creazione stanza Firebase, passo a P2P:", err);
-          mpMode = 'p2p';
-          updateConnectionBadge();
-        }
-      }
-      startP2PHostRoom(roomData);
+      startHeartbeatLoops();
+      showView('waiting');
+      renderWaitingRoom();
+      showToast(`Stanza #${roomCode} creata! Condividi il codice.`, 'success');
     });
 
-    el.joinCodeForm.addEventListener('submit', async (e) => {
+    // Entra con Codice (Guest) + Handshake affidabile
+    el.joinCodeForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const code = el.joinCodeInput.value.trim().toUpperCase();
       if (code.length < 4) return;
-      el.joinCodeInput.value = '';
-      await joinRoomByCode(code);
+      startJoinHandshake(code);
     });
 
-    async function joinRoomByCode(roomId) {
-      if (!currentUser) return;
-      if (mpMode === 'firebase' && firebaseReady && db) {
-        try {
-          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
-          const snap = await getDoc(ref);
-          if (!snap.exists()) {
-            showToast(`Stanza "${roomId}" non trovata.`, 'error');
-            return;
-          }
-          const room = snap.data();
-          const exists = (room.players || []).some(p => p.uid === currentUser.uid);
-          if (!exists) {
-            if (room.status !== 'waiting') {
-              showToast('La gara è già iniziata.', 'warning');
-              return;
-            }
-            if ((room.players || []).length >= room.maxPlayers) {
-              showToast('Stanza piena.', 'warning');
-              return;
-            }
-            const updated = [...room.players, {
-              uid: currentUser.uid,
-              name: userProfile.name,
-              avatar: userProfile.avatar || '',
-              ready: false,
-              progress: 0,
-              wpm: 0,
-              acc: 100,
-              errors: 0,
-              finished: false,
-              finishTime: 0
-            }];
-            await updateDoc(ref, { players: updated });
-          }
-          enterMultiplayerRoom(roomId);
-          return;
-        } catch (err) {
-          console.warn("Errore join Firebase, provo P2P:", err);
-        }
+    function startJoinHandshake(code) {
+      if (!isTransportReady()) {
+        showToast('Non sei connesso al server Online. Riprova tra un attimo.', 'warning');
+        return;
       }
-      joinP2PRoom(roomId);
+      const nick = el.nicknameInput.value.trim();
+      if (!nick) {
+        showToast('Inserisci prima un Nickname.', 'warning');
+        el.nicknameInput.focus();
+        return;
+      }
+      guest.name = nick;
+      saveGuestData();
+
+      stopAllRoomActivity();
+      isBotMode = false;
+      isHost = false;
+      roomCode = code;
+      roomState = null;
+      subscribeToRoom(roomCode);
+
+      el.modalJoining.classList.remove('hidden');
+      joinAttempts = 0;
+
+      const sendReq = () => {
+        joinAttempts++;
+        el.joiningStatusMsg.textContent = `Ricerca stanza #${roomCode} (tentativo ${joinAttempts}/6)...`;
+        publishRoomMsg({
+          type: 'JOIN_REQ',
+          player: makePlayerObj()
+        });
+
+        if (joinAttempts >= 6) {
+          clearInterval(joinRetryTimer);
+          joinRetryTimer = null;
+          setTimeout(() => {
+            if (!roomState) {
+              el.modalJoining.classList.add('hidden');
+              stopAllRoomActivity();
+              showToast('Stanza non trovata o Host non connesso. Verifica il codice e riprova.', 'error');
+            }
+          }, 1100);
+        }
+      };
+
+      // Invia subito e ripeti ogni 1.2s
+      setTimeout(sendReq, 150);
+      joinRetryTimer = setInterval(sendReq, 1200);
     }
 
-    function enterMultiplayerRoom(roomId) {
-      isBotMode = false;
-      currentRoomId = roomId;
-      if (unsubRoom) unsubRoom();
+    el.btnCancelJoin.addEventListener('click', () => {
+      el.modalJoining.classList.add('hidden');
+      stopAllRoomActivity();
+    });
 
-      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
-      unsubRoom = onSnapshot(ref, (snap) => {
-        if (!snap.exists()) {
-          showToast('Stanza chiusa.', 'warning');
-          exitToLobby();
+    function broadcastStateSync() {
+      if (!isHost || !roomState) return;
+      publishRoomMsg({ type: 'STATE_SYNC', state: roomState });
+    }
+
+    function startHeartbeatLoops() {
+      if (pingInterval) clearInterval(pingInterval);
+      pingInterval = setInterval(() => {
+        if (!isBotMode && roomCode) {
+          publishRoomMsg({ type: 'PING', playerId: guest.playerId });
+        }
+      }, 3000);
+
+      if (isHost) {
+        if (hostCleanupInterval) clearInterval(hostCleanupInterval);
+        hostCleanupInterval = setInterval(() => {
+          if (!isHost || !roomState) return;
+          const now = Date.now();
+          const before = roomState.players.length;
+          roomState.players = roomState.players.filter(p => p.playerId === guest.playerId || (now - (p.lastSeen || now)) < 12000);
+          if (roomState.players.length !== before) {
+            broadcastStateSync();
+            if (roomState.status === 'waiting') renderWaitingRoom();
+            else if (roomState.status === 'racing') renderRaceTracks();
+          }
+        }, 3000);
+      }
+    }
+
+    function handleMqttMessage(msg) {
+      if (!msg || !msg.type) return;
+
+      // 1) Messaggi gestiti dall'HOST
+      if (isHost && roomState) {
+        if (msg.type === 'JOIN_REQ' && msg.player) {
+          const exists = roomState.players.find(p => p.playerId === msg.player.playerId);
+          if (!exists) {
+            if (roomState.status !== 'waiting' || roomState.players.length >= roomState.settings.maxPlayers) {
+              publishRoomMsg({
+                type: 'JOIN_REJECT',
+                targetId: msg.player.playerId,
+                reason: roomState.status !== 'waiting' ? 'La gara è già iniziata.' : 'Stanza piena.'
+              });
+              return;
+            }
+            roomState.players.push({ ...msg.player, ready: false, lastSeen: Date.now() });
+          } else {
+            exists.lastSeen = Date.now();
+          }
+          broadcastStateSync();
+          renderWaitingRoom();
+        } else if (msg.type === 'READY_TOGGLE' && msg.playerId) {
+          const p = roomState.players.find(x => x.playerId === msg.playerId);
+          if (p) {
+            p.ready = !p.ready;
+            p.lastSeen = Date.now();
+            broadcastStateSync();
+            renderWaitingRoom();
+          }
+        } else if (msg.type === 'CHAT' && msg.text) {
+          roomState.chat = [...(roomState.chat || []).slice(-35), { author: msg.author, text: msg.text }];
+          broadcastStateSync();
+          renderWaitingRoom();
+        } else if (msg.type === 'PING' && msg.playerId) {
+          const p = roomState.players.find(x => x.playerId === msg.playerId);
+          if (p) p.lastSeen = Date.now();
+        } else if (msg.type === 'LEAVE' && msg.playerId) {
+          roomState.players = roomState.players.filter(x => x.playerId !== msg.playerId);
+          broadcastStateSync();
+          if (roomState.status === 'waiting') renderWaitingRoom();
+          else renderRaceTracks();
+        }
+      }
+
+      // 2) Messaggi gestiti dal GUEST
+      if (!isHost) {
+        if (msg.type === 'JOIN_REJECT' && msg.targetId === guest.playerId) {
+          el.modalJoining.classList.add('hidden');
+          stopAllRoomActivity();
+          showToast(msg.reason || 'Impossibile entrare nella stanza.', 'error');
           return;
         }
-        handleRoomStateUpdate(snap.data());
-      }, err => console.error("Errore sync stanza:", err));
+
+        if (msg.type === 'STATE_SYNC' && msg.state) {
+          const amInRoom = (msg.state.players || []).some(p => p.playerId === guest.playerId);
+          if (!amInRoom) return;
+
+          const firstSync = !roomState;
+          roomState = msg.state;
+
+          if (firstSync) {
+            if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
+            el.modalJoining.classList.add('hidden');
+            startHeartbeatLoops();
+            showToast(`Entrato nella stanza #${roomCode}!`, 'success');
+          }
+
+          if (roomState.status === 'waiting') {
+            stopTypingTimers();
+            showView('waiting');
+            renderWaitingRoom();
+          } else if (roomState.status === 'finished') {
+            if (!raceFinished) finishMyRace(false);
+            showView('results');
+            renderResultsView();
+          }
+        }
+      }
+
+      // 3) Messaggi gestiti da TUTTI (Host + Guest)
+      if (msg.type === 'RACE_START' && roomState && msg.raceId !== currentRaceId) {
+        currentRaceId = msg.raceId;
+        roomState.status = 'racing';
+        roomState.raceId = msg.raceId;
+        roomState.text = msg.text;
+        roomState.settings = msg.settings;
+        roomState.players.forEach(p => {
+          p.progress = 0; p.wpm = 0; p.accuracy = 100; p.errors = 0; p.finished = false; p.finishTimeMs = 0;
+        });
+        initArenaForRace();
+        runLocalCountdown(msg.countdownSec || 3);
+      }
+
+      if (msg.type === 'PROGRESS' && roomState && msg.playerId !== guest.playerId) {
+        const p = roomState.players.find(x => x.playerId === msg.playerId);
+        if (p) {
+          p.progress = msg.progress;
+          p.wpm = msg.wpm;
+          p.accuracy = msg.accuracy;
+          p.errors = msg.errors;
+          p.finished = msg.finished;
+          p.finishTimeMs = msg.finishTimeMs;
+          p.lastSeen = Date.now();
+          renderRaceTracks();
+          if (raceFinished) renderResultsView();
+          if (isHost && roomState.status === 'racing' && roomState.players.every(x => x.finished)) {
+            roomState.status = 'finished';
+            broadcastStateSync();
+          }
+        }
+      }
     }
 
     function renderWaitingRoom() {
-      const r = currentRoomData;
-      el.waitingRoomTitle.textContent = r.name;
-      el.waitingRoomCode.textContent = r.id;
+      if (!roomState) return;
+      el.waitingRoomCode.textContent = roomState.code;
+      const s = roomState.settings;
       el.waitingRoomMeta.innerHTML = `
-        <span class="badge badge-cyan">${langLabel(r.lang)}</span>
-        <span class="badge badge-purple">${modeLabel(r.mode)}</span>
-        <span class="badge badge-amber">${r.difficulty === 'hard' ? 'Difficile' : 'Normale'}</span>
-        <span class="badge badge-green">${r.players.length}/${r.maxPlayers} Giocatori</span>
+        <span class="badge badge-cyan">${langLabel(s.lang)}</span>
+        <span class="badge badge-purple">${modeLabel(s.mode)}</span>
+        <span class="badge badge-amber">${s.difficulty === 'hard' ? 'Difficile' : 'Normale'}</span>
+        <span class="badge badge-green">${roomState.players.length}/${s.maxPlayers} Giocatori</span>
       `;
 
       el.waitingPlayersList.innerHTML = '';
-      r.players.forEach(p => {
+      roomState.players.forEach(p => {
         const card = document.createElement('div');
         card.className = `waiting-player ${p.ready ? 'ready' : ''}`;
-        const av = document.createElement('div');
-        av.className = 'avatar';
-        renderAvatar(av, p.name, p.avatar);
-        const info = document.createElement('div');
-        info.innerHTML = `
-          <div style="font-weight: 700; font-size: 0.9rem;">${escapeHtml(p.name)} ${p.uid === r.hostUid ? '👑' : ''}</div>
-          <div style="font-size: 0.74rem; color: ${p.ready ? '#34d399' : '#94a3b8'};">${p.ready ? 'Pronto' : 'In attesa'}</div>
+        card.innerHTML = `
+          <div class="avatar" style="background: ${p.color || '#00e5ff'};">${p.emoji || '🦊'}</div>
+          <div>
+            <div style="font-weight: 700; font-size: 0.9rem;">
+              ${escapeHtml(p.name)} ${p.playerId === roomState.hostId ? '👑' : ''} ${p.playerId === guest.playerId ? '<span style="color: var(--neon-cyan); font-size:0.75rem;">(Tu)</span>' : ''}
+            </div>
+            <div style="font-size: 0.74rem; color: ${p.ready ? '#34d399' : '#94a3b8'};">${p.ready ? 'Pronto' : 'In attesa'}</div>
+          </div>
         `;
-        card.appendChild(av);
-        card.appendChild(info);
         el.waitingPlayersList.appendChild(card);
       });
 
-      const me = r.players.find(p => p.uid === currentUser.uid);
+      const me = roomState.players.find(p => p.playerId === guest.playerId);
       el.btnToggleReady.textContent = me && me.ready ? '✅ Pronto' : '✋ Segna come Pronto';
-      const isHost = r.hostUid === currentUser.uid;
       el.btnStartRace.classList.toggle('hidden', !isHost);
-      el.btnStartRace.disabled = r.players.length < 1;
 
       el.waitingChatMessages.innerHTML = '';
-      (r.chat || []).forEach(m => {
+      (roomState.chat || []).forEach(m => {
         const div = document.createElement('div');
         div.className = 'chat-msg';
         div.innerHTML = `<strong>${escapeHtml(m.author)}:</strong>${escapeHtml(m.text)}`;
@@ -2349,134 +2036,179 @@
       el.waitingChatMessages.scrollTop = el.waitingChatMessages.scrollHeight;
     }
 
+    el.btnCopyCode.addEventListener('click', () => {
+      if (roomCode) copyTextToClipboard(roomCode, 'Codice stanza copiato!');
+    });
+
     el.btnCopyInvite.addEventListener('click', () => {
-      const url = `${window.location.origin}${window.location.pathname}?room=${currentRoomId}`;
-      copyTextToClipboard(url);
+      if (roomCode) {
+        const url = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
+        copyTextToClipboard(url, 'Link di invito copiato!');
+      }
     });
 
-    el.btnToggleReady.addEventListener('click', async () => {
-      if (!currentRoomData) return;
-      if (mpMode === 'firebase' && db) {
-        const players = currentRoomData.players.map(p => p.uid === currentUser.uid ? { ...p, ready: !p.ready } : p);
-        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), { players });
+    el.btnToggleReady.addEventListener('click', () => {
+      if (!roomState) return;
+      if (isHost) {
+        const p = roomState.players.find(x => x.playerId === guest.playerId);
+        if (p) p.ready = !p.ready;
+        broadcastStateSync();
+        renderWaitingRoom();
       } else {
-        p2pSendToHost({ type: 'ready', uid: currentUser.uid });
+        publishRoomMsg({ type: 'READY_TOGGLE', playerId: guest.playerId });
       }
     });
 
-    el.btnStartRace.addEventListener('click', async () => {
-      if (!currentRoomData) return;
-      const text = pickRaceText(currentRoomData.lang, currentRoomData.difficulty, currentRoomData.mode);
-      const players = currentRoomData.players.map(p => ({
-        ...p, progress: 0, wpm: 0, acc: 100, errors: 0, finished: false, finishTime: 0
-      }));
-      const startAt = Date.now() + 3400;
-
-      if (mpMode === 'firebase' && db) {
-        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), {
-          status: 'countdown',
-          text,
-          players,
-          startAt
-        });
-      } else if (p2pIsHost) {
-        currentRoomData = { ...currentRoomData, status: 'countdown', text, players, startAt };
-        p2pBroadcastState();
-      }
-    });
-
-    el.waitingChatForm.addEventListener('submit', async (e) => {
+    el.waitingChatForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (!currentRoomData) return;
       const text = el.waitingChatInput.value.trim();
-      if (!text) return;
+      if (!text || !roomState) return;
       el.waitingChatInput.value = '';
-      if (mpMode === 'firebase' && db) {
-        const chat = [...(currentRoomData.chat || []).slice(-35), { author: userProfile.name, text }];
-        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), { chat });
+      if (isHost) {
+        roomState.chat = [...(roomState.chat || []).slice(-35), { author: guest.name, text }];
+        broadcastStateSync();
+        renderWaitingRoom();
       } else {
-        p2pSendToHost({ type: 'chat', author: userProfile.name, text });
+        publishRoomMsg({ type: 'CHAT', author: guest.name, text });
       }
     });
 
-    el.btnLeaveWaiting.addEventListener('click', async () => {
-      if (currentRoomData && currentRoomData.status === 'waiting') {
-        if (mpMode === 'firebase' && db) {
-          const rem = currentRoomData.players.filter(p => p.uid !== currentUser.uid);
-          try {
-            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), {
-              players: rem,
-              hostUid: rem[0] ? rem[0].uid : currentRoomData.hostUid
-            });
-          } catch (_) {}
-        } else {
-          p2pSendToHost({ type: 'leave', uid: currentUser.uid });
-        }
-      }
-      exitToLobby();
+    el.btnStartRace.addEventListener('click', () => {
+      if (!isHost || !roomState) return;
+      const raceId = 'r-' + Date.now();
+      const s = roomState.settings;
+      const text = pickRaceText(s.lang, s.difficulty, s.mode);
+      publishRoomMsg({
+        type: 'RACE_START',
+        raceId,
+        text,
+        settings: s,
+        countdownSec: 3
+      });
+      // L'Host avvia anche localmente (in caso il broker non faccia echo immediato)
+      handleMqttMessage({ type: 'RACE_START', raceId, text, settings: s, countdownSec: 3 });
     });
 
-    /* ========================================================================
-       10. BOT / SOLO CHALLENGE MODE
-       ======================================================================== */
-    el.btnOpenBotModal.addEventListener('click', () => el.modalBotSetup.classList.remove('hidden'));
-    el.btnCancelBot.addEventListener('click', () => el.modalBotSetup.classList.add('hidden'));
+    el.btnLeaveWaiting.addEventListener('click', () => {
+      publishRoomMsg({ type: 'LEAVE', playerId: guest.playerId });
+      exitToHome();
+    });
 
+    window.addEventListener('beforeunload', () => {
+      if (!isBotMode && roomCode) {
+        publishRoomMsg({ type: 'LEAVE', playerId: guest.playerId });
+      }
+    });
+
+    /* ==========================================================================
+       8. MODALITÀ SFIDA BOT (SOLO / PRATICA)
+       ========================================================================== */
     el.botSetupForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      el.modalBotSetup.classList.add('hidden');
-      startBotRace({
+      const nick = el.nicknameInput.value.trim() || guest.name;
+      guest.name = nick;
+      saveGuestData();
+
+      stopAllRoomActivity();
+      isBotMode = true;
+      isHost = true;
+      const settings = {
         lang: el.botLangSelect.value,
         mode: el.botModeSelect.value,
         difficulty: el.botDiffSelect.value,
         botCount: parseInt(el.botCountSelect.value, 10)
-      });
-    });
+      };
 
-    function startBotRace(cfg) {
-      isBotMode = true;
-      currentRoomId = 'BOT-ARENA';
-      const text = pickRaceText(cfg.lang, cfg.difficulty, cfg.mode);
+      const bots = [
+        { playerId: 'bot-1', name: 'Bot Facile', emoji: '🐢', color: '#10b981', targetWpm: 35 },
+        { playerId: 'bot-2', name: 'Bot Medio', emoji: '🦊', color: '#f59e0b', targetWpm: 65 },
+        { playerId: 'bot-3', name: 'Bot Pro', emoji: '⚡', color: '#f43f5e', targetWpm: 95 }
+      ].slice(0, settings.botCount).map(b => ({
+        ...b, charsTyped: 0, progress: 0, wpm: 0, accuracy: 97 + Math.floor(Math.random() * 3), errors: 0, finished: false, finishTimeMs: 0
+      }));
 
-      const botProfiles = [
-        { uid: 'bot-1', name: 'Bot Principiante 🐢', targetWpm: 35 },
-        { uid: 'bot-2', name: 'Bot Esperto 🦊', targetWpm: 65 },
-        { uid: 'bot-3', name: 'Bot Pro ⚡', targetWpm: 95 }
-      ].slice(0, cfg.botCount);
-
-      currentRoomData = {
-        id: 'BOT-ARENA',
-        name: 'Sfida Bot',
-        lang: cfg.lang,
-        mode: cfg.mode,
-        difficulty: cfg.difficulty,
-        botCount: cfg.botCount,
-        status: 'countdown',
-        text,
-        startAt: Date.now() + 3400,
-        players: [
-          {
-            uid: currentUser.uid, name: userProfile.name, avatar: userProfile.avatar || '',
-            progress: 0, wpm: 0, acc: 100, errors: 0, finished: false, finishTime: 0
-          },
-          ...botProfiles.map(b => ({
-            uid: b.uid, name: b.name, avatar: '', targetWpm: b.targetWpm, charsTyped: 0,
-            progress: 0, wpm: 0, acc: 97 + Math.floor(Math.random() * 3), errors: 0, finished: false, finishTime: 0
-          }))
-        ]
+      roomState = {
+        code: 'BOT',
+        hostId: guest.playerId,
+        settings,
+        status: 'racing',
+        text: pickRaceText(settings.lang, settings.difficulty, settings.mode),
+        players: [makePlayerObj(), ...bots]
       };
 
       initArenaForRace();
-      runLocalCountdown();
+      runLocalCountdown(3);
+    });
+
+    function startBotsSimulation() {
+      if (botInterval) clearInterval(botInterval);
+      botInterval = setInterval(() => {
+        if (!raceActive || !isBotMode || !roomState) return;
+        const elapsedMs = Date.now() - raceStartTime;
+        const elapsedSec = elapsedMs / 1000;
+        const textLen = raceText.length;
+
+        roomState.players.forEach(p => {
+          if (!p.playerId.startsWith('bot-') || p.finished) return;
+          const cps = (p.targetWpm * 5) / 60;
+          const jitter = 0.78 + Math.random() * 0.44;
+          p.charsTyped = Math.min(textLen, (p.charsTyped || 0) + cps * 0.25 * jitter);
+          p.progress = Math.min(100, Math.round((p.charsTyped / textLen) * 100));
+          p.wpm = elapsedSec > 0.5 ? Math.round((p.charsTyped / 5) / (elapsedSec / 60)) : p.targetWpm;
+
+          if (roomState.settings.mode === 'race' && p.charsTyped >= textLen) {
+            p.finished = true;
+            p.progress = 100;
+            p.finishTimeMs = elapsedMs;
+          }
+        });
+        renderRaceTracks();
+      }, 250);
     }
 
-    function runLocalCountdown() {
+    /* ==========================================================================
+       9. ARENA DI TYPING & COUNTDOWN LOCALE (ZERO CLOCK DESYNC)
+       ========================================================================== */
+    function initArenaForRace() {
+      stopTypingTimers();
+      showView('arena');
+
+      raceText = roomState.text;
+      typedChars = [];
+      totalKeystrokes = 0;
+      totalErrors = 0;
+      currentCombo = 0;
+      raceActive = false;
+      raceFinished = false;
+      wpmTimeline = [];
+
+      const s = roomState.settings;
+      el.arenaBadges.innerHTML = `
+        <span class="badge badge-cyan">${langLabel(s.lang)}</span>
+        <span class="badge badge-purple">${modeLabel(s.mode)}</span>
+        <span class="badge badge-amber">${s.difficulty === 'hard' ? 'Difficile' : 'Normale'}</span>
+        ${!isBotMode ? `<span class="badge badge-green">Stanza #${roomState.code}</span>` : ''}
+      `;
+
+      el.liveWpm.textContent = '0';
+      el.liveAcc.textContent = '100%';
+      el.liveErrors.textContent = '0';
+      el.liveCombo.textContent = '0';
+      el.liveTimerLbl.textContent = s.mode === 'race' ? 'Tempo' : 'Rimanente';
+      el.liveTimer.textContent = s.mode === 'time30' ? '30.0s' : s.mode === 'time60' ? '60.0s' : '0.0s';
+
+      renderTypingText();
+      renderRaceTracks();
+    }
+
+    function runLocalCountdown(seconds = 3) {
+      if (countdownInterval) clearInterval(countdownInterval);
       el.countdownOverlay.classList.remove('hidden');
-      let count = 3;
+      let count = seconds;
       el.countdownNumber.textContent = count;
       playSound('beep');
 
-      const iv = setInterval(() => {
+      countdownInterval = setInterval(() => {
         count--;
         if (count > 0) {
           el.countdownNumber.textContent = count;
@@ -2485,95 +2217,13 @@
           el.countdownNumber.textContent = 'VIA!';
           playSound('go');
         } else {
-          clearInterval(iv);
+          clearInterval(countdownInterval);
+          countdownInterval = null;
           el.countdownOverlay.classList.add('hidden');
           beginTypingSession();
-          startBotsSimulation();
+          if (isBotMode) startBotsSimulation();
         }
       }, 900);
-    }
-
-    function startBotsSimulation() {
-      if (botInterval) clearInterval(botInterval);
-      botInterval = setInterval(() => {
-        if (!raceActive || !isBotMode) return;
-        const elapsedSec = (Date.now() - raceStartTime) / 1000;
-        const textLen = raceText.length;
-
-        currentRoomData.players.forEach(p => {
-          if (!p.uid.startsWith('bot-') || p.finished) return;
-          // Realistic fluctuation around targetWpm
-          const cps = (p.targetWpm * 5) / 60;
-          const jitter = 0.75 + Math.random() * 0.5;
-          p.charsTyped = Math.min(textLen, (p.charsTyped || 0) + cps * 0.25 * jitter);
-          p.progress = Math.min(100, Math.round((p.charsTyped / textLen) * 100));
-          p.wpm = elapsedSec > 0.5 ? Math.round((p.charsTyped / 5) / (elapsedSec / 60)) : p.targetWpm;
-
-          if (currentRoomData.mode === 'race' && p.charsTyped >= textLen) {
-            p.finished = true;
-            p.progress = 100;
-            p.finishTime = elapsedSec;
-          }
-        });
-
-        renderRaceTracks();
-      }, 250);
-    }
-
-    /* ========================================================================
-       11. TYPING ENGINE & RACE ARENA
-       ======================================================================== */
-    function initArenaForRace() {
-      stopAllTimers();
-      showView('arena');
-
-      raceText = currentRoomData.text;
-      typedChars = [];
-      totalKeystrokes = 0;
-      totalErrors = 0;
-      currentCombo = 0;
-      raceActive = false;
-      raceFinished = false;
-      wpmTimeline = [];
-      lastCountdownVal = null;
-
-      el.arenaBadges.innerHTML = `
-        <span class="badge badge-cyan">${langLabel(currentRoomData.lang)}</span>
-        <span class="badge badge-purple">${modeLabel(currentRoomData.mode)}</span>
-        <span class="badge badge-amber">${currentRoomData.difficulty === 'hard' ? 'Difficile' : 'Normale'}</span>
-      `;
-      el.liveWpm.textContent = '0';
-      el.liveAcc.textContent = '100%';
-      el.liveErrors.textContent = '0';
-      el.liveCombo.textContent = '0';
-      el.liveTimerLbl.textContent = currentRoomData.mode === 'race' ? 'Tempo' : 'Rimanente';
-      el.liveTimer.textContent = currentRoomData.mode === 'time30' ? '30.0s' : currentRoomData.mode === 'time60' ? '60.0s' : '0.0s';
-
-      renderTypingText();
-      renderRaceTracks();
-    }
-
-    function handleMultiplayerCountdown() {
-      if (raceActive || raceFinished) return;
-      const msLeft = (currentRoomData.startAt || 0) - Date.now();
-      if (msLeft > 0) {
-        el.countdownOverlay.classList.remove('hidden');
-        const sec = Math.ceil(msLeft / 1000);
-        if (sec !== lastCountdownVal) {
-          lastCountdownVal = sec;
-          el.countdownNumber.textContent = sec;
-          playSound('beep');
-        }
-        setTimeout(() => {
-          if (currentRoomData && (currentRoomData.status === 'countdown' || currentRoomData.status === 'racing')) {
-            handleMultiplayerCountdown();
-          }
-        }, 120);
-      } else {
-        el.countdownOverlay.classList.add('hidden');
-        playSound('go');
-        beginTypingSession();
-      }
     }
 
     function beginTypingSession() {
@@ -2584,7 +2234,7 @@
       el.hiddenTypingInput.value = '';
       el.hiddenTypingInput.focus();
 
-      const timeLimit = currentRoomData.mode === 'time30' ? 30 : (currentRoomData.mode === 'time60' ? 60 : 0);
+      const timeLimit = roomState.settings.mode === 'time30' ? 30 : (roomState.settings.mode === 'time60' ? 60 : 0);
 
       timerInterval = setInterval(() => {
         if (!raceActive) return;
@@ -2599,9 +2249,7 @@
         if (timeLimit > 0) {
           const rem = Math.max(0, timeLimit - elapsed);
           el.liveTimer.textContent = rem.toFixed(1) + 's';
-          if (rem <= 0) {
-            finishMyRace(true);
-          }
+          if (rem <= 0) finishMyRace(true);
         } else {
           el.liveTimer.textContent = elapsed.toFixed(1) + 's';
         }
@@ -2628,17 +2276,12 @@
       for (let i = Math.max(0, idx - 2); i <= Math.min(spans.length - 1, idx + 2); i++) {
         const s = spans[i];
         s.className = 'char';
-        if (i < idx) {
-          s.classList.add(typedChars[i] ? 'correct' : 'incorrect');
-        } else if (i === idx) {
-          s.classList.add('current');
-        }
+        if (i < idx) s.classList.add(typedChars[i] ? 'correct' : 'incorrect');
+        else if (i === idx) s.classList.add('current');
       }
 
-      // Smooth auto-scroll keeping current line centered/top
       if (spans[idx]) {
-        const offsetTop = spans[idx].offsetTop;
-        const scrollY = Math.max(0, offsetTop - 42);
+        const scrollY = Math.max(0, spans[idx].offsetTop - 42);
         el.typingTextInner.style.transform = `translateY(-${scrollY}px)`;
       }
     }
@@ -2679,7 +2322,7 @@
       }
 
       updateTypingVisuals();
-      updateLiveMetricsAndSync();
+      updateLiveMetricsAndPublish(false);
 
       if (typedChars.length >= raceText.length) {
         finishMyRace(true);
@@ -2690,130 +2333,120 @@
       if (!raceActive || raceFinished || typedChars.length === 0) return;
       typedChars.pop();
       updateTypingVisuals();
-      updateLiveMetricsAndSync();
+      updateLiveMetricsAndPublish(false);
     }
 
-    function updateLiveMetricsAndSync() {
-      const elapsed = (Date.now() - raceStartTime) / 1000;
-      const wpm = computeNetWpm(elapsed);
-      const acc = computeAccuracy();
+    function updateLiveMetricsAndPublish(forcePublish) {
+      const elapsedMs = Date.now() - raceStartTime;
+      const elapsedSec = elapsedMs / 1000;
+      const wpm = computeNetWpm(elapsedSec);
+      const accuracy = computeAccuracy();
       const progress = Math.min(100, Math.round((typedChars.length / raceText.length) * 100));
 
       el.liveWpm.textContent = wpm;
-      el.liveAcc.textContent = acc + '%';
+      el.liveAcc.textContent = accuracy + '%';
       el.liveErrors.textContent = totalErrors;
       el.liveCombo.textContent = currentCombo;
 
-      // Update local player object immediately
-      const me = currentRoomData.players.find(p => p.uid === currentUser.uid);
-      // Throttle sync (~350ms) per Firebase o P2P
-      if (!isBotMode && Date.now() - lastSyncTime > 350) {
-        lastSyncTime = Date.now();
-        syncPlayerProgress(progress, wpm, acc, totalErrors, false, 0);
+      const me = roomState.players.find(p => p.playerId === guest.playerId);
+      if (me) {
+        me.progress = progress;
+        me.wpm = wpm;
+        me.accuracy = accuracy;
+        me.errors = totalErrors;
       }
-    }
+      renderRaceTracks();
 
-    async function syncPlayerProgress(progress, wpm, acc, errors, finished, finishTime) {
-      if (!currentRoomId || !currentRoomData) return;
-      if (mpMode === 'firebase' && db) {
-        try {
-          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId);
-          const players = currentRoomData.players.map(p =>
-            p.uid === currentUser.uid ? { ...p, progress, wpm, acc, errors, finished, finishTime } : p
-          );
-          const allFinished = players.every(p => p.finished);
-          const payload = { players };
-          if (allFinished) payload.status = 'finished';
-          await updateDoc(ref, payload);
-        } catch (_) {}
-      } else {
-        p2pSendToHost({
-          type: 'progress',
-          uid: currentUser.uid,
-          stats: { progress, wpm, acc, errors, finished, finishTime }
+      // Pubblica PROGRESS ogni ~200ms
+      if (!isBotMode && (forcePublish || Date.now() - lastProgressPublish > 200)) {
+        lastProgressPublish = Date.now();
+        publishRoomMsg({
+          type: 'PROGRESS',
+          playerId: guest.playerId,
+          progress,
+          wpm,
+          accuracy,
+          errors: totalErrors,
+          finished: false,
+          finishTimeMs: 0
         });
       }
     }
 
-    async function finishMyRace(triggeredByMe) {
+    function finishMyRace(triggeredByMe) {
       if (raceFinished) return;
       raceFinished = true;
       raceActive = false;
-      stopAllTimers();
+      stopTypingTimers();
 
-      const elapsed = Math.max(0.5, (Date.now() - raceStartTime) / 1000);
-      const wpm = computeNetWpm(elapsed);
-      const acc = computeAccuracy();
+      const elapsedMs = Math.max(500, Date.now() - raceStartTime);
+      const elapsedSec = elapsedMs / 1000;
+      const wpm = computeNetWpm(elapsedSec);
+      const accuracy = computeAccuracy();
       const progress = Math.min(100, Math.round((typedChars.length / raceText.length) * 100));
-      wpmTimeline.push({ t: Math.ceil(elapsed), wpm });
+      wpmTimeline.push({ t: Math.ceil(elapsedSec), wpm });
 
-      const me = currentRoomData.players.find(p => p.uid === currentUser.uid);
+      const me = roomState.players.find(p => p.playerId === guest.playerId);
       if (me) {
         me.progress = progress;
         me.wpm = wpm;
-        me.acc = acc;
+        me.accuracy = accuracy;
         me.errors = totalErrors;
         me.finished = true;
-        me.finishTime = elapsed;
+        me.finishTimeMs = elapsedMs;
       }
 
       playSound('win');
 
-      if (isBotMode) {
-        currentRoomData.status = 'finished';
-        const sorted = sortPlayersForResults(currentRoomData.players);
-        const iWon = sorted[0] && sorted[0].uid === currentUser.uid;
-        await saveMatchToProfile(wpm, acc, iWon, currentRoomData.lang);
-        showView('results');
-        renderResultsView();
-      } else if (triggeredByMe) {
-        await syncPlayerProgress(progress, wpm, acc, totalErrors, true, elapsed);
-        const sorted = sortPlayersForResults(currentRoomData.players);
-        const iWon = sorted[0] && sorted[0].uid === currentUser.uid;
-        await saveMatchToProfile(wpm, acc, iWon, currentRoomData.lang);
-        showView('results');
-        renderResultsView();
+      if (!isBotMode && triggeredByMe) {
+        publishRoomMsg({
+          type: 'PROGRESS',
+          playerId: guest.playerId,
+          progress,
+          wpm,
+          accuracy,
+          errors: totalErrors,
+          finished: true,
+          finishTimeMs: elapsedMs
+        });
       }
+
+      const sorted = sortPlayersForResults(roomState.players);
+      const iWon = sorted[0] && sorted[0].playerId === guest.playerId;
+      recordLocalStats(wpm, accuracy, iWon);
+
+      if (isHost && !isBotMode && roomState.players.every(p => p.finished)) {
+        roomState.status = 'finished';
+        broadcastStateSync();
+      }
+
+      showView('results');
+      renderResultsView();
     }
 
     function renderRaceTracks() {
-      if (!currentRoomData) return;
+      if (!roomState) return;
       el.raceTracks.innerHTML = '';
-      currentRoomData.players.forEach(p => {
-        const isMe = p.uid === currentUser.uid;
+      roomState.players.forEach(p => {
+        const isMe = p.playerId === guest.playerId;
         const row = document.createElement('div');
         row.className = `racer-row ${isMe ? 'is-me' : ''}`;
-
-        const info = document.createElement('div');
-        info.className = 'racer-info';
-        const av = document.createElement('div');
-        av.className = 'avatar';
-        renderAvatar(av, p.name, p.avatar);
-        const nm = document.createElement('div');
-        nm.className = 'racer-name';
-        nm.textContent = p.name + (isMe ? ' (Tu)' : '');
-        info.appendChild(av);
-        info.appendChild(nm);
-
-        const lane = document.createElement('div');
-        lane.className = 'track-lane';
-        lane.innerHTML = `
-          <div class="track-fill" style="width: ${p.progress || 0}%;"></div>
-          <div class="racer-car" style="left: ${p.progress || 0}%;">${p.finished ? '🏁' : (isMe ? '🚀' : '🏎️')}</div>
+        row.innerHTML = `
+          <div class="racer-info">
+            <div class="avatar" style="width: 28px; height: 28px; font-size: 0.9rem; background: ${p.color || '#00e5ff'};">${p.emoji || '🦊'}</div>
+            <div class="racer-name">${escapeHtml(p.name)}${isMe ? ' (Tu)' : ''}</div>
+          </div>
+          <div class="track-lane">
+            <div class="track-fill" style="width: ${p.progress || 0}%;"></div>
+            <div class="racer-car" style="left: ${p.progress || 0}%;">${p.finished ? '🏁' : (isMe ? '🚀' : '🏎️')}</div>
+          </div>
+          <div class="racer-wpm">${p.wpm || 0} WPM</div>
         `;
-
-        const wpm = document.createElement('div');
-        wpm.className = 'racer-wpm';
-        wpm.textContent = `${p.wpm || 0} WPM`;
-
-        row.appendChild(info);
-        row.appendChild(lane);
-        row.appendChild(wpm);
         el.raceTracks.appendChild(row);
       });
     }
 
-    // Keyboard & Mobile Focus Management
+    // Input tastiera & focus
     el.typingCard.addEventListener('click', () => {
       if (raceActive) {
         el.hiddenTypingInput.focus();
@@ -2822,9 +2455,7 @@
     });
 
     el.hiddenTypingInput.addEventListener('blur', () => {
-      if (raceActive && !raceFinished) {
-        el.focusOverlay.classList.remove('hidden');
-      }
+      if (raceActive && !raceFinished) el.focusOverlay.classList.remove('hidden');
     });
 
     el.hiddenTypingInput.addEventListener('keydown', (e) => {
@@ -2835,34 +2466,32 @@
       }
     });
 
-    el.hiddenTypingInput.addEventListener('input', (e) => {
+    el.hiddenTypingInput.addEventListener('input', () => {
       if (!raceActive || raceFinished) {
         el.hiddenTypingInput.value = '';
         return;
       }
       const val = el.hiddenTypingInput.value;
-      if (val.length > 0) {
-        for (const ch of val) handleCharInput(ch);
-      }
+      for (const ch of val) handleCharInput(ch);
       el.hiddenTypingInput.value = '';
     });
 
-    /* ========================================================================
-       12. RESULTS, PODIUM & HTML5 CANVAS WPM CHART
-       ======================================================================== */
+    /* ==========================================================================
+       10. RISULTATI, PODIO & GRAFICO CANVAS WPM
+       ========================================================================== */
     function sortPlayersForResults(players) {
       return [...players].sort((a, b) => {
-        if (currentRoomData.mode === 'race') {
-          if (b.progress !== a.progress) return (b.progress || 0) - (a.progress || 0);
+        if (roomState.settings.mode === 'race' && b.progress !== a.progress) {
+          return (b.progress || 0) - (a.progress || 0);
         }
         return (b.wpm || 0) - (a.wpm || 0);
       });
     }
 
     function renderResultsView() {
-      const sorted = sortPlayersForResults(currentRoomData.players);
+      if (!roomState) return;
+      const sorted = sortPlayersForResults(roomState.players);
 
-      // Podium (1st, 2nd, 3rd)
       el.podiumContainer.innerHTML = '';
       const order = sorted.length >= 3 ? [1, 0, 2] : sorted.map((_, i) => i);
       order.forEach(idx => {
@@ -2874,24 +2503,23 @@
         slot.className = `podium-slot ${cls}`;
         slot.innerHTML = `
           <div style="font-size: 1.8rem;">${medal}</div>
-          <div style="font-weight: 800; font-size: 0.98rem;">${escapeHtml(p.name)}</div>
+          <div style="font-weight: 800; font-size: 0.98rem;">${p.emoji || '🦊'} ${escapeHtml(p.name)}</div>
           <div style="font-family: 'JetBrains Mono', monospace; font-size: 1.3rem; font-weight: 800; color: var(--neon-cyan);">${p.wpm} WPM</div>
-          <div style="font-size: 0.78rem; color: var(--text-secondary);">Precisione ${p.acc}%</div>
+          <div style="font-size: 0.78rem; color: var(--text-secondary);">Precisione ${p.accuracy}%</div>
         `;
         el.podiumContainer.appendChild(slot);
       });
 
-      // Full Table
       el.resultsTableBody.innerHTML = '';
       sorted.forEach((p, idx) => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><strong>#${idx + 1}</strong></td>
-          <td>${escapeHtml(p.name)} ${p.uid === currentUser.uid ? '<span class="badge badge-cyan">Tu</span>' : ''}</td>
+          <td>${p.emoji || '🦊'} ${escapeHtml(p.name)} ${p.playerId === guest.playerId ? '<span class="badge badge-cyan">Tu</span>' : ''}</td>
           <td style="font-family: 'JetBrains Mono', monospace; font-weight: 700; color: var(--neon-cyan);">${p.wpm} WPM</td>
-          <td>${p.acc}%</td>
+          <td>${p.accuracy}%</td>
           <td style="color: var(--neon-pink);">${p.errors || 0}</td>
-          <td>${p.finishTime ? p.finishTime.toFixed(1) + 's' : (p.progress || 0) + '%'}</td>
+          <td>${p.finishTimeMs ? (p.finishTimeMs / 1000).toFixed(1) + 's' : (p.progress || 0) + '%'}</td>
         `;
         el.resultsTableBody.appendChild(tr);
       });
@@ -2903,21 +2531,22 @@
       const canvas = el.wpmChartCanvas;
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
-      canvas.width = Math.max(300, rect.width) * dpr;
-      canvas.height = 190 * dpr;
+      const W = Math.max(300, rect.width);
+      const H = 190;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
       const ctx = canvas.getContext('2d');
       ctx.scale(dpr, dpr);
 
-      const W = Math.max(300, rect.width);
-      const H = 190;
       const pad = { top: 20, right: 20, bottom: 28, left: 42 };
       ctx.clearRect(0, 0, W, H);
 
-      const pts = wpmTimeline.length >= 2 ? wpmTimeline : [{ t: 0, wpm: 0 }, { t: 1, wpm: parseInt(el.liveWpm.textContent, 10) || 0 }];
+      const pts = wpmTimeline.length >= 2
+        ? wpmTimeline
+        : [{ t: 0, wpm: 0 }, { t: 1, wpm: parseInt(el.liveWpm.textContent, 10) || 0 }];
       const maxWpm = Math.max(40, ...pts.map(p => p.wpm)) * 1.15;
       const maxT = Math.max(1, pts[pts.length - 1].t);
 
-      // Grid lines
       ctx.strokeStyle = '#24304d';
       ctx.lineWidth = 1;
       ctx.fillStyle = '#94a3b8';
@@ -2932,7 +2561,6 @@
         ctx.fillText(val, 6, y + 4);
       }
 
-      // Gradient fill under line
       const grad = ctx.createLinearGradient(0, pad.top, 0, H - pad.bottom);
       grad.addColorStop(0, 'rgba(0, 229, 255, 0.35)');
       grad.addColorStop(1, 'rgba(0, 229, 255, 0.0)');
@@ -2949,7 +2577,6 @@
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      // Close area
       const lastX = pad.left + (W - pad.left - pad.right);
       ctx.lineTo(lastX, H - pad.bottom);
       ctx.lineTo(pad.left, H - pad.bottom);
@@ -2958,74 +2585,74 @@
       ctx.fill();
     }
 
-    el.btnRematch.addEventListener('click', async () => {
+    el.btnRematch.addEventListener('click', () => {
       if (isBotMode) {
-        startBotRace({
-          lang: currentRoomData.lang,
-          mode: currentRoomData.mode,
-          difficulty: currentRoomData.difficulty,
-          botCount: currentRoomData.botCount || 2
+        el.botSetupForm.dispatchEvent(new Event('submit'));
+        return;
+      }
+      if (!roomState) return;
+      if (isHost) {
+        roomState.status = 'waiting';
+        roomState.players.forEach(p => {
+          p.progress = 0; p.wpm = 0; p.accuracy = 100; p.errors = 0; p.finished = false; p.finishTimeMs = 0;
+          p.ready = p.playerId === roomState.hostId;
         });
-      } else if (currentRoomId && currentRoomData) {
-        const players = currentRoomData.players.map(p => ({
-          ...p, progress: 0, wpm: 0, acc: 100, errors: 0, finished: false, finishTime: 0, ready: p.uid === currentRoomData.hostUid
-        }));
-        if (mpMode === 'firebase' && db) {
-          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'rooms', currentRoomId), {
-            status: 'waiting',
-            players
-          });
-        } else if (p2pIsHost) {
-          currentRoomData = { ...currentRoomData, status: 'waiting', players };
-          p2pBroadcastState();
-        } else {
-          showToast('Attendi che l\'host avvii la rivincita.', 'info');
-        }
+        broadcastStateSync();
+        showView('waiting');
+        renderWaitingRoom();
+      } else {
+        showToast('Attendi che l\'Host riporti la stanza in sala d\'attesa.', 'info');
       }
     });
 
-    function stopAllTimers() {
+    function stopTypingTimers() {
       if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+      if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
       if (botInterval) { clearInterval(botInterval); botInterval = null; }
       el.countdownOverlay.classList.add('hidden');
     }
 
-    function exitToLobby() {
-      stopAllTimers();
-      if (unsubRoom) { unsubRoom(); unsubRoom = null; }
-      cleanupP2P();
+    function stopAllRoomActivity() {
+      stopTypingTimers();
+      if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
+      if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
+      if (hostCleanupInterval) { clearInterval(hostCleanupInterval); hostCleanupInterval = null; }
+      if (activeTopic && mqttClient && mqttConnected) {
+        try { mqttClient.unsubscribe(activeTopic); } catch (_) {}
+      }
+      activeTopic = null;
+      roomCode = null;
+      roomState = null;
+      currentRaceId = null;
+      isHost = false;
       isBotMode = false;
-      currentRoomId = null;
-      currentRoomData = null;
       raceActive = false;
-      showView('lobby');
+      raceFinished = false;
     }
 
-    el.btnExitArena.addEventListener('click', exitToLobby);
-    el.btnResultsLobby.addEventListener('click', exitToLobby);
+    function exitToHome() {
+      if (!isBotMode && roomCode) {
+        publishRoomMsg({ type: 'LEAVE', playerId: guest.playerId });
+      }
+      stopAllRoomActivity();
+      showView('home');
+    }
 
-    el.btnAudioToggle.addEventListener('click', () => {
-      soundEnabled = !soundEnabled;
-      el.btnAudioToggle.textContent = soundEnabled ? '🔊' : '🔇';
-      showToast(soundEnabled ? 'Suoni attivati' : 'Suoni disattivati');
-    });
+    el.btnExitArena.addEventListener('click', exitToHome);
+    el.btnResultsHome.addEventListener('click', exitToHome);
 
-    /* ========================================================================
-       13. BOOTSTRAP AUTH LISTENER
-       ======================================================================== */
-    if (firebaseReady && auth) {
-      onAuthStateChanged(auth, async (user) => {
-        if (user && !currentUser) {
-          currentUser = {
-            uid: user.uid,
-            name: user.displayName || 'Giocatore',
-            avatar: user.photoURL || '',
-            isGuest: user.isAnonymous
-          };
-          await loadOrCreateProfile(user.uid, currentUser.name, currentUser.avatar);
-          await handlePostLogin();
-        }
-      });
+    /* ==========================================================================
+       11. BOOTSTRAP INIZIALE + AUTO-PRECOMPILAZIONE ?room=CODICE
+       ========================================================================== */
+    initAvatarPicker();
+    updateGuestUI();
+    connectMqtt(0);
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const inviteCode = urlParams.get('room');
+    if (inviteCode) {
+      el.joinCodeInput.value = inviteCode.toUpperCase().trim().slice(0, 6);
+      showToast(`Codice stanza #${el.joinCodeInput.value} precompilato! Clicca "Entra".`, 'info');
     }
   </script>
 </body>

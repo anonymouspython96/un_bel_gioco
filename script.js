@@ -19,10 +19,10 @@ const TEXT_LIBRARY = {
     it: {
         normal: [
             "Ogni mattina alle sette in punto, un gatto rosso si sedeva davanti alla vetrina della vecchia libreria. Osservava il proprietario sistemare i volumi sugli scaffali con pazienza e cura.",
-"Un martedì di novembre iniziò a piovere forte e il vento gelido spazzava via le foglie secche. Il libraio aprì la porta di legno e invitò il piccolo ospite a entrare per asciugarsi.",
-"Il micio attraversò la soglia con passo cauto, annusò l'odore della carta antica e si acciambellò sul tappeto vicino alla stufa. Da quel momento non ebbe più fretta di tornare fuori.",
-"I clienti iniziarono a notare quel nuovo guardiano silenzioso che sonnecchiava tra i romanzi d'avventura. Molti entravano apposta per fargli una carezza e finivano per comprare un libro.",
-"Oggi sulla porta della bottega c'è una piccola targhetta di ottone con il nome del gatto inciso sopra. Nessuno ricorda più com'era la libreria prima che quel temporale cambiasse tutto.",
+            "Un martedì di novembre iniziò a piovere forte e il vento gelido spazzava via le foglie secche. Il libraio aprì la porta di legno e invitò il piccolo ospite a entrare per asciugarsi.",
+            "Il micio attraversò la soglia con passo cauto, annusò l'odore della carta antica e si acciambellò sul tappeto vicino alla stufa. Da quel momento non ebbe più fretta di tornare fuori.",
+            "I clienti iniziarono a notare quel nuovo guardiano silenzioso che sonnecchiava tra i romanzi d'avventura. Molti entravano apposta per fargli una carezza e finivano per comprare un libro.",
+            "Oggi sulla porta della bottega c'è una piccola targhetta di ottone con il nome del gatto inciso sopra. Nessuno ricorda più com'era la libreria prima che quel temporale cambiasse tutto.",
         ],
         hard: [
             "Nel 2026, più del 78% delle comunicazioni digitali avviene in tempo reale: velocità, precisione (almeno il 97%) e chiarezza sono fondamentali! Perché rischiare errori banali?",
